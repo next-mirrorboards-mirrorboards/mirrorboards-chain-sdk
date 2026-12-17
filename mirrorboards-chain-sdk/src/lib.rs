@@ -1,0 +1,4 @@
+//! Reguły łańcucha Mirrorboards dla Rust (FW-71). Te same reguły ma pakiet Go w tym
+//! repozytorium, a obie implementacje czytają wektory z `testdata/`.
+
+pub mod names;
