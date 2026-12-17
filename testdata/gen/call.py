@@ -31,7 +31,7 @@ import pathlib
 import sys
 
 import secp256k1
-from delegation import field_bytes, field_message, field_varint, time, timestamp
+from delegation import field_bytes, field_message, field_varint, time, timestamp, unknown_fields
 
 DOMAIN = b"mirrorboards/identity/call/v1"
 CHAIN_ID = "mirrorboards-test"
@@ -125,6 +125,8 @@ def cases():
         accepted("an empty body", empty, body=b""),
         accepted("signed a window before now", good, now=(NOW + WINDOW, 0)),
         accepted("signed a window after now", good, now=(NOW - WINDOW, 0)),
+        # A repeated field: the last one wins (the protobuf rule), and the signature covers both.
+        accepted("chain_id twice, the last one wins", field_bytes(1, b"mirrorboards-other") + good),
         accepted(
             "a time with nanos",
             content(at=(NOW, 500)),
@@ -146,10 +148,18 @@ def cases():
         refused("no envelope", b"", "signature", screen="chain_id"),
         # The envelope is strict: an unknown field is an error, though the content's signature
         # is good.
-        refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
+        *[
+            refused(f"unknown field in the envelope: {kind}", signed(good) + extra, "decode")
+            for kind, extra in unknown_fields()
+        ],
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
         # The content is strict too, its time included.
-        refused("unknown field in the content", signed(content(extra=field_varint(15, 7))), "decode"),
+        *[
+            refused(f"unknown field in the content: {kind}", signed(content(extra=extra)), "decode")
+            for kind, extra in unknown_fields()
+        ],
+        # The field chain_id (1) with the wire type varint instead of length-delimited.
+        refused("chain_id with the wrong wire type", signed(field_varint(1, 7) + content(chain_id="")), "decode"),
         refused("unknown field in the time", signed(content(at_extra=field_varint(15, 7))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),

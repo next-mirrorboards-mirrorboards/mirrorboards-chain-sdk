@@ -96,6 +96,27 @@
       }
     },
     {
+      "name": "chain_id twice, the last one wins",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a5e0a126d6972726f72626f617264732d6f746865720a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda061240caac506441611e90c8ca876c7882fa0cbe34b8fa5f4d4e5d329e7f5167380fbe7ec82c46cf43e6d4ce1b3b515c302611728779e3889ee5f684b426ce71811600",
+      "result": {
+        "kind": "DELEGATION_KIND_CLIENT",
+        "key": "022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b0",
+        "not_before": {
+          "seconds": 1799913600,
+          "nanos": 0
+        },
+        "not_after": {
+          "seconds": 1800086400,
+          "nanos": 0
+        }
+      }
+    },
+    {
       "name": "signature by another key",
       "now": {
         "seconds": 1800000000,
@@ -216,13 +237,61 @@
       }
     },
     {
-      "name": "unknown field in the envelope",
+      "name": "unknown field in the envelope: a varint",
       "now": {
         "seconds": 1800000000,
         "nanos": 0
       },
       "revoked": false,
       "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27807",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the envelope: a length-delimited",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27a0178",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the envelope: a fixed64",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb2790700000000000000",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the envelope: a fixed32",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27d07000000",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the envelope: a group",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27b7c",
       "result": {
         "error": "decode"
       }
@@ -240,13 +309,73 @@
       }
     },
     {
-      "name": "unknown field in the content",
+      "name": "unknown field in the content: a varint",
       "now": {
         "seconds": 1800000000,
         "nanos": 0
       },
       "revoked": false,
       "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0678071240c43976fbff5536259ec6ecdf1a163be2c04b6300ed7d2dc3d7fa89fed55c23826578b54bf909eb71806f150a782b9f29a26672a57dbbd607b455cc48359b6d5e",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the content: a length-delimited",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4d0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda067a01781240592675d588a62caf417ee5f8985d7445568bfced7a56fe511944a12f1ae454b22904dff0b555ef83316ee217f581aac18daf49ac369f02df7cec183475a4c35b",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the content: a fixed64",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a530a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda067907000000000000001240db01eb873bd07d83d7dbd75ca254de09aa00fe7a823a9c4834b8c1c8cb897bef32d8bb1fe3644612eaee48863d760dad388485b45700800f32adb8b9b0bbadc4",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the content: a fixed32",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4f0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda067d07000000124087f2639525d1ceecaa4fb296e92df15ed66927b772be626a9f4f032dc68c6cf30ae470e76004761fc6dfca7ebac19f2ec596dc093385ca898e8a4124249bc74e",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the content: a group",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda067b7c124002b956937b9d260d0c8be55955d3469205c62592928bee28fbee4fa5c9d5f9f3357430df5abebf9f6f446705d6611989513c653b6dfa021da2e3579f9e600216",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "chain_id with the wrong wire type",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a390807100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124042b3afd7cdfcadf19d8124b157af578621d573764915b86e400427d22ff1ab80313ee665c79cd46409ba03337532aecb8913615e7f42f4cc603632d525a6def9",
       "result": {
         "error": "decode"
       }

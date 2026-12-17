@@ -57,6 +57,30 @@ def field_bytes(number, value):
     return varint(number << 3 | 2) + varint(len(value)) + value if value else b""
 
 
+def field_fixed64(number, value):
+    return varint(number << 3 | 1) + value.to_bytes(8, "little")
+
+
+def field_fixed32(number, value):
+    return varint(number << 3 | 5) + value.to_bytes(4, "little")
+
+
+def field_group(number):
+    """An empty group: start and end tags (wire types 3 and 4)."""
+    return varint(number << 3 | 3) + varint(number << 3 | 4)
+
+
+def unknown_fields():
+    """Unknown fields of every wire type."""
+    return [
+        ("a varint", field_varint(15, 7)),
+        ("a length-delimited", field_bytes(15, b"x")),
+        ("a fixed64", field_fixed64(15, 7)),
+        ("a fixed32", field_fixed32(15, 7)),
+        ("a group", field_group(15)),
+    ]
+
+
 def timestamp(seconds, nanos=0):
     return field_varint(1, seconds) + field_varint(2, nanos)
 
@@ -143,6 +167,12 @@ def cases():
         accepted("lifetime of exactly 30 days", thirty_days, (NOW, 0), (NOW + CLIENT_MAX_LIFETIME, 0)),
         accepted("at not_before", good, *window, now=(NOW - DAY, 0)),
         accepted("one nanosecond before not_after", good, *window, now=(NOW + DAY - 1, 999_999_999)),
+        # Pole powtórzone: wygrywa ostatnie (zasada protobuf), a podpis obejmuje oba.
+        accepted(
+            "chain_id twice, the last one wins",
+            field_bytes(1, b"mirrorboards-other") + good,
+            *window,
+        ),
 
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
         refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
@@ -156,10 +186,18 @@ def cases():
         refused("content changed after signing", delegation(good + field_varint(15, 7), good_signature), "signature"),
         refused("delegation is not protobuf", b"\xff\xff\xff", "decode"),
         # Koperta jest ścisła: nieznane pole to błąd, choć podpis treści jest dobry.
-        refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
+        *[
+            refused(f"unknown field in the envelope: {kind}", signed(good) + extra, "decode")
+            for kind, extra in unknown_fields()
+        ],
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
         # Treść też jest ścisła, razem z jej czasami.
-        refused("unknown field in the content", signed(content(extra=field_varint(15, 7))), "decode"),
+        *[
+            refused(f"unknown field in the content: {kind}", signed(content(extra=extra)), "decode")
+            for kind, extra in unknown_fields()
+        ],
+        # Pole chain_id (1) z typem przewodowym varint zamiast length-delimited.
+        refused("chain_id with the wrong wire type", signed(field_varint(1, 7) + content(chain_id="")), "decode"),
         refused("unknown field in not_before", signed(content(not_before_extra=field_varint(15, 7))), "decode"),
         refused("unknown field in not_after", signed(content(not_after_extra=field_varint(15, 7))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
