@@ -129,8 +129,15 @@ fn calls_follow_the_vectors() {
         let signature = hex::decode(&case.signature).unwrap();
         let now = timestamp(&case.now);
 
-        let screened = call::screen(&signature, &request, &now).map_or_else(error_name, |()| "ok");
-        assert_eq!(screened, case.screen, "{}: screening", case.name);
+        let screened = call::screen(&signature, &request, &now);
+        assert_eq!(
+            screened
+                .as_ref()
+                .map_or_else(|error| error_name(*error), |_| "ok"),
+            case.screen,
+            "{}: screening",
+            case.name
+        );
 
         let got = call::verify(&signature, &key, &request, &now)
             .and_then(|verified| verified.check_body(&body).map(|()| verified));
@@ -144,6 +151,12 @@ fn calls_follow_the_vectors() {
                 let verified =
                     got.unwrap_or_else(|error| panic!("{}: refused with {error}", case.name));
                 assert_eq!(hex::encode(verified.nonce()), *nonce, "{}", case.name);
+                assert_eq!(
+                    hex::encode(screened.unwrap().nonce()),
+                    *nonce,
+                    "{}: screened nonce",
+                    case.name
+                );
                 assert_eq!(*verified.time(), timestamp(time), "{}", case.name);
                 assert_eq!(verified.expires(), timestamp(expires), "{}", case.name);
             }
@@ -213,7 +226,10 @@ fn content_hashes_the_body_and_a_signed_call_verifies() {
         method: &vectors.method,
         delegation,
     };
-    call::screen(&signed, &request, &now).unwrap();
+    assert_eq!(
+        call::screen(&signed, &request, &now).unwrap().nonce(),
+        &nonce
+    );
     let verified = call::verify(&signed, &key, &request, &now).unwrap();
     verified.check_body(body).unwrap();
     assert_eq!(verified.check_body(b"other"), Err(CallError::Body));

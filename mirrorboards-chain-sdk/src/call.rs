@@ -194,12 +194,32 @@ pub fn sign(content: &CallContent, private_key: &[u8]) -> Result<Vec<u8>, SignEr
     Ok(call.encode_to_vec())
 }
 
+/// Treść wywołania po [`screen`], z niesprawdzonym podpisem: nonce wolno w niej tylko
+/// porównać z już zapamiętanymi, nigdy zapamiętać.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenedCall {
+    nonce: [u8; NONCE_LENGTH],
+}
+
+impl ScreenedCall {
+    /// Nonce z treści, jeszcze bez podpisu.
+    pub fn nonce(&self) -> &[u8; NONCE_LENGTH] {
+        &self.nonce
+    }
+}
+
 /// Sprawdza treść podpisu wywołania `signature` względem żądania `request` w chwili `now`, bez
 /// podpisu i bez ciała. Odmowa jest ostateczna; „tak” nic nie mówi o podpisie, więc wywołanie
 /// i tak przechodzi potem [`verify`].
-pub fn screen(signature: &[u8], request: &Request<'_>, now: &Timestamp) -> Result<(), CallError> {
+pub fn screen(
+    signature: &[u8],
+    request: &Request<'_>,
+    now: &Timestamp,
+) -> Result<ScreenedCall, CallError> {
     let call = envelope(signature)?;
-    check_content(&call.content, request, now).map(|_| ())
+    check_content(&call.content, request, now).map(|verified| ScreenedCall {
+        nonce: verified.nonce,
+    })
 }
 
 /// Sprawdza podpis wywołania `signature` (bajty `CallSignature`) kluczem `key` z delegacji,

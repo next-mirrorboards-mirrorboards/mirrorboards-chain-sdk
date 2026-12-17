@@ -71,7 +71,8 @@ Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowanie
 długość skrótu ciała i nonce i czas: najwyżej 60 s od zegara strażnika w obie strony, włącznie.
 Koperta nie może mieć nieznanych pól. Skrót ciała porównuje `VerifiedCall::check_body` na
 końcu, gdy strażnik przeczyta ciało. `call::screen` robi te same sprawdzenia treści bez podpisu
-i bez ciała: strażnik odrzuca nim wywołanie, zanim zapyta łańcuch o klucz. Nonce wraca do
+i bez ciała: strażnik odrzuca nim wywołanie, zanim zapyta łańcuch o klucz, a nonce z niego
+(`ScreenedCall::nonce`) tylko porównuje z zapamiętanymi, nigdy go nie zapamiętuje. Nonce wraca do
 strażnika, który pamięta go do końca okna
 (`VerifiedCall::expires`). Weryfikacja jest tylko w Rust (`call`); wektory
 `testdata/call/vectors.json` pisze `testdata/gen/call.py`:
