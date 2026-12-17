@@ -17,7 +17,8 @@ use crate::proto::cosmos::tx::v1beta1::{
     BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient,
 };
 use crate::proto::mirrorboards::identity::v1::{
-    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryRevocationRequest,
+    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
+    QueryRevocationRequest,
 };
 
 /// Klient węzła łańcucha Mirrorboards.
@@ -114,6 +115,19 @@ where
             number: account.account_number,
             sequence: account.sequence,
         }))
+    }
+
+    /// Tożsamość o numerze `number` albo `None`, gdy jej nie ma.
+    pub async fn identity_by_number(&self, number: u64) -> Result<Option<Identity>, ChainError> {
+        let request = QueryIdentityRequest {
+            number,
+            ..Default::default()
+        };
+        match self.identity.identity(request).await {
+            Ok(response) => Ok(response.into_owned().identity.into_option()),
+            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Tożsamość o pełnej nazwie `name` albo `None`, gdy jej nie ma.

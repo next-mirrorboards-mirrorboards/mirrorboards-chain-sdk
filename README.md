@@ -50,6 +50,33 @@ python3 -B testdata/gen/delegation.py            # zapisuje wektory
 python3 -B testdata/gen/delegation.py --check    # sprawdza, czy plik się zgadza (robi to też test Rust)
 ```
 
+`claimed_identity` czyta z delegacji numer tożsamości bez żadnego sprawdzenia: strażnik
+potrzebuje go tylko po to, żeby wiedzieć, o którą tożsamość zapytać łańcuch
+(`Chain::identity_by_number`), zanim sprawdzi delegację jej kluczem.
+
+## Podpis wywołania
+
+Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).
+`CallSignature` niesie bajty `CallContent` i podpis: secp256k1, 64 bajty r || s z niskim s, nad
+SHA-256(`mirrorboards/identity/call/v1` || bajty treści). Treść to chain-id Mirrorboards, cel
+(pełna nazwa tożsamości usługi, np. `mania/echo`), ścieżka metody, SHA-256 ciała żądania HTTP,
+czas i 16 losowych bajtów nonce. Chain-id i cel sprawiają, że podpis nie przechodzi do innej
+sieci ani do innej usługi tego samego typu.
+
+Klient wysyła podpis w nagłówku `Aura-Signature`, a delegację w `Aura-Delegation`, oba jako
+standardowy base64 z dopełnieniem w postaci kanonicznej (`encode_header`, `decode_header`).
+Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowaniem treści, potem
+łańcuch, postać celu, metodę i skrót ciała względem żądania, które widzi, długość nonce i czas:
+najwyżej 60 s od zegara strażnika w obie strony. Koperta nie może mieć nieznanych pól. Cel
+i nonce wracają do strażnika: cel sprawdza on na łańcuchu, a nonce pamięta do końca okna
+(`VerifiedCall::expires`). Weryfikacja jest tylko w Rust (`call`); wektory
+`testdata/call/vectors.json` pisze `testdata/gen/call.py`:
+
+```
+python3 -B testdata/gen/call.py            # zapisuje wektory
+python3 -B testdata/gen/call.py --check    # sprawdza, czy plik się zgadza (robi to też test Rust)
+```
+
 ## Gaz tożsamości
 
 Łańcuch nie ma opłat, a klient daje każdej transakcji z jedną wiadomością tożsamości stały

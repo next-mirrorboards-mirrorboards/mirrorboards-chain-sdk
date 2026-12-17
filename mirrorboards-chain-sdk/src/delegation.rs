@@ -208,6 +208,27 @@ pub fn verify(
     })
 }
 
+/// Numer tożsamości, którą wskazuje delegacja, odczytany przed jakimkolwiek sprawdzeniem:
+/// NIEZAUFANY. Strażnik potrzebuje go tylko po to, żeby wiedzieć, o którą tożsamość zapytać
+/// łańcuch; potem [`verify`] sprawdza delegację kluczem tej tożsamości. Koperta i tu jest ścisła.
+pub fn claimed_identity(delegation: &[u8]) -> Result<u64, DelegationError> {
+    let delegation =
+        Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
+
+    if !delegation.__buffa_unknown_fields.is_empty() {
+        return Err(DelegationError::Decode);
+    }
+
+    let content = DelegationContent::decode_from_slice(&delegation.content)
+        .map_err(|_| DelegationError::Decode)?;
+
+    if content.identity == 0 {
+        return Err(DelegationError::Identity);
+    }
+
+    Ok(content.identity)
+}
+
 /// Podpisuje treść kluczem tożsamości (RFC 6979, niskie s) i zwraca bajty delegacji.
 pub fn sign(content: &DelegationContent, private_key: &[u8]) -> Result<Vec<u8>, SignError> {
     // `from_slice` dopełnia krótsze klucze zerami; klucz ma mieć dokładnie 32 bajty.
@@ -226,7 +247,7 @@ pub fn sign(content: &DelegationContent, private_key: &[u8]) -> Result<Vec<u8>, 
     Ok(delegation.encode_to_vec())
 }
 
-const NANOS: i128 = 1_000_000_000;
+pub(crate) const NANOS: i128 = 1_000_000_000;
 
 fn signed_message(content: &[u8]) -> Vec<u8> {
     [DOMAIN, content].concat()
@@ -242,7 +263,7 @@ fn verify_signature(key: &[u8], content: &[u8], signature: &[u8]) -> Result<(), 
 }
 
 /// Skompresowany klucz publiczny secp256k1 (33 bajty, przedrostek 0x02 albo 0x03), jak `ParseKey` w Go.
-fn parse_key(key: &[u8]) -> Option<VerifyingKey> {
+pub(crate) fn parse_key(key: &[u8]) -> Option<VerifyingKey> {
     if key.len() != 33 || !matches!(key[0], 0x02 | 0x03) {
         return None;
     }
@@ -253,11 +274,11 @@ fn is_key(key: &[u8]) -> bool {
     parse_key(key).is_some()
 }
 
-fn is_time(time: &Timestamp) -> bool {
+pub(crate) fn is_time(time: &Timestamp) -> bool {
     (0..1_000_000_000).contains(&time.nanos)
 }
 
-fn instant(time: &Timestamp) -> i128 {
+pub(crate) fn instant(time: &Timestamp) -> i128 {
     i128::from(time.seconds) * NANOS + i128::from(time.nanos)
 }
 

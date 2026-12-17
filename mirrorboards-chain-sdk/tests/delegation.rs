@@ -18,6 +18,18 @@ struct Vectors {
     issuer: VectorIssuer,
     signing: Signing,
     cases: Vec<Case>,
+    claims: Vec<Claim>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claim {
+    name: String,
+    delegation: String,
+    #[serde(default)]
+    identity: Option<u64>,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +175,21 @@ fn delegations_follow_the_vectors() {
                 Ok(_) => panic!("{}: accepted, want {error}", case.name),
                 Err(got) => assert_eq!(error_name(got), error, "{}", case.name),
             },
+        }
+    }
+}
+
+#[test]
+fn claims_follow_the_vectors() {
+    for claim in vectors().claims {
+        let got = delegation::claimed_identity(&hex::decode(&claim.delegation).unwrap());
+        match (&claim.identity, &claim.error) {
+            (Some(identity), None) => assert_eq!(got, Ok(*identity), "{}", claim.name),
+            (None, Some(error)) => match got {
+                Ok(identity) => panic!("{}: identity {identity}, want {error}", claim.name),
+                Err(got) => assert_eq!(error_name(got), error, "{}", claim.name),
+            },
+            _ => panic!("{}: a claim has an identity or an error", claim.name),
         }
     }
 }

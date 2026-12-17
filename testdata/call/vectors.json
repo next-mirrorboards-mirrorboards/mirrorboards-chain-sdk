@@ -1,0 +1,533 @@
+{
+  "domain": "mirrorboards/identity/call/v1",
+  "chain_id": "mirrorboards-test",
+  "method": "/xboards.echo.v1.Echo/Say",
+  "window_seconds": 60,
+  "nonce_length": 16,
+  "key": "022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b0",
+  "signing": {
+    "private_key": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+    "content": "0a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f10",
+    "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93"
+  },
+  "headers": [
+    {
+      "name": "a call signature",
+      "value": "CnYKEW1pcnJvcmJvYXJkcy10ZXN0EgptYW5pYS9lY2hvGhkveGJvYXJkcy5lY2hvLnYxLkVjaG8vU2F5IiD71vMwPS7PlZVyR1E+4yomI7/Jp4RZLdy1MBxAH0A3jyoGCICkp9oGMhABAgMEBQYHCAkKCwwNDg8QEkBmFeCed91webk7peXVMHk89jc0/k8v5NinOILrZLsvaTQ05wQAK8Zpd7odJoG7Ry/LJksylPBJLKSEj7ba0OqT",
+      "bytes": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93"
+    },
+    {
+      "name": "standard base64 with padding",
+      "value": "YXVyYQ==",
+      "bytes": "61757261"
+    },
+    {
+      "name": "no padding",
+      "value": "YXVyYQ",
+      "bytes": null
+    },
+    {
+      "name": "standard alphabet with + and /",
+      "value": "+//7//v/+//7//v/+//7/w==",
+      "bytes": "fbfffbfffbfffbfffbfffbfffbfffbff"
+    },
+    {
+      "name": "url-safe alphabet",
+      "value": "-__7__v_-__7__v_-__7_w==",
+      "bytes": null
+    },
+    {
+      "name": "a space inside",
+      "value": "YX VyYQ==",
+      "bytes": null
+    },
+    {
+      "name": "a line break inside",
+      "value": "YX\nVyYQ==",
+      "bytes": null
+    },
+    {
+      "name": "empty",
+      "value": "",
+      "bytes": null
+    },
+    {
+      "name": "non-zero bits after the last character",
+      "value": "YXVyYR==",
+      "bytes": null
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "an empty body",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8552a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012408d2f1c597b8c07f1dae79f33e2691144ccf19bf1e840f12396123533c3efc64e3c4e34b6939d0e9c59663a07484a22006700bfd68c4e0e2f3a0194d6fad6d932",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "a top-level target",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a710a116d6972726f72626f617264732d7465737412056d616e69611a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240b7d8172e9fe6cbece0eea4ecadc5968fe68ea6a31396055c91d6ac8abe611dab238d094abe083c1e31d7157e1037c4e581d407b5802b114b0cb4fff6a4628d78",
+      "result": {
+        "target": "mania",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "signed a window before now",
+      "now": {
+        "seconds": 1800000060,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "signed a window after now",
+      "now": {
+        "seconds": 1799999940,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "unknown field in the content",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a780a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f107807124094435365b7ac2be37a1f4d3d53386979c83a9c3beb97c68c5e0c1510c92a38044ee916695390358ed0f6c21cc99b40ef15288a0a02c4e0f51c759fd2a328caf5",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 0
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 0
+        }
+      }
+    },
+    {
+      "name": "a time with nanos",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a790a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a090880a4a7da0610f40332100102030405060708090a0b0c0d0e0f10124076fecc402644bae57607f26e1fd960dc53e0e3acbc47c71e7aba28dcd75c4a4378c0d0483e4360ce30d6afab4fcb5ba80506a51ea410525abacd6b9168b3fd97",
+      "result": {
+        "target": "mania/echo",
+        "nonce": "0102030405060708090a0b0c0d0e0f10",
+        "time": {
+          "seconds": 1800000000,
+          "nanos": 500
+        },
+        "expires": {
+          "seconds": 1800000060,
+          "nanos": 500
+        }
+      }
+    },
+    {
+      "name": "signature by another key",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240140ef84f09450fcfbd41a8e022a775c85d6b5dfd89ce3c273e3f84f5d6fb93d20cb3da193a33725ef7f5165927d2de1e9ba7e8abb4f6018d9dd500088aea6e85",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature over the delegation domain",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240413d747a0b89afa079f67015951e0666b33145d2d2d6a0e97638101962c2cc8533f45d6de88403a92b5fe16912e282115a553f2f02b46e6cf0a18ec806aad523",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature without the domain",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240430a1f924c8f19c4749a053fedd92fbe159862c0659e2ffa84db35469fc3e3e811b2ab545d71942d81b3fc13879218d006399400d1cedc845f37d22b7b52dab7",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "high s",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f69cbcb18fbffd439968845e2d97e44b8ceef8891b41a58570f1b4dced5f56556ae",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature of 63 bytes",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f10123f6615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "no signature",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f10",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "content changed after signing",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a780a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f10780712406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "content and signature both wrong",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a020aff12406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "envelope is not protobuf",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "ffffff",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "no envelope",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "",
+      "result": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "unknown field in the envelope",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea937807",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "content is not protobuf",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a020aff124051259d803f05d9d638ce94bd44c6ae701b8b1cb64108a53aa082c467137ce95669c51517cc0ced6641b7a54fcc0f052b1a4df8e2647619d2cfb6e53fe6e60e46",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "other chain",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a770a126d6972726f72626f617264732d6f74686572120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012401d74fad9d3da5c5a057aeb41862d7d5255bd8f955ed21b68f651cb45e2e4bb9818a1ca266761892d0d5fd38cc9508544540b62d0a7d108b8df3a1fba73aec74a",
+      "result": {
+        "error": "chain_id"
+      }
+    },
+    {
+      "name": "no target",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a6a0a116d6972726f72626f617264732d746573741a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406c017f73887841f81991990eceb72214188678da54a48166bc727c08977452572d7012f78a0eed3064ce9559f40fad52041c89d281c73a5e94416c56593d595f",
+      "result": {
+        "error": "target"
+      }
+    },
+    {
+      "name": "target that is not a name",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a4d616e69612f4563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240ef645f1feca281d80fb15573e9e734dfcd51e094046e51341b15eeddff9be9ae20964aed93ba0bafe578bba80a7b244664585b3560bc3030e122323988a7485a",
+      "result": {
+        "error": "target"
+      }
+    },
+    {
+      "name": "target nested deeper",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a7a0a116d6972726f72626f617264732d74657374120e6d616e69612f6563686f2f7361791a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f10124099af8d278891c5b62571f9b8d1db060643a5aa7a7d2632dc637c4f9dacfd84d82fc6e65645d29f1a7ae38a942ffcaf62872d572b8ed80b338b181c83a9c21cb9",
+      "result": {
+        "error": "target"
+      }
+    },
+    {
+      "name": "other method",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a780a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a1b2f78626f617264732e6563686f2e76312e4563686f2f57617463682220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f101240891c67e4db685ebba89723747c61fcf0a3289fcb045372d46ad05c1c48560171610e698d88f550d8cbbf407f01e4437b11a6d329e513cd81ea35f0a31ef76904",
+      "result": {
+        "error": "method"
+      }
+    },
+    {
+      "name": "other body",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22646f6272616e6f63227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "error": "body"
+      }
+    },
+    {
+      "name": "body hash of 31 bytes",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a750a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f536179221ffbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40372a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012405fb2f429ea42e791e19073e0fe698f6bc4967aa968a73d51d5fb9c273c04875f33acd0de940c9c2d5027b3432b4d3eee459e972c71718efb9248037d07ad8896",
+      "result": {
+        "error": "body"
+      }
+    },
+    {
+      "name": "no nonce",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a640a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da061240ac5e2789e465ee4591d0dbf80d45f1fd8fbab5a24c4cf7258803ccc431412a2c0a510435d40b44d5ce3564647324182fa4d29c9d40ce0126d7418d8d36678506",
+      "result": {
+        "error": "nonce"
+      }
+    },
+    {
+      "name": "nonce of 15 bytes",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a750a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da06320f0102030405060708090a0b0c0d0e0f124013e3701948c1a59d44a5851079742162dcbd99a8182a6a52303d403db27ece50594a78b17c8eb49229c92bac238350929a83b08b1b2f8d9fbe6d1db59b86dda5",
+      "result": {
+        "error": "nonce"
+      }
+    },
+    {
+      "name": "nonce of 17 bytes",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a770a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632110102030405060708090a0b0c0d0e0f101112406399a62252e884a2a7998d0929b843aa109ac077f21617796748dd408f15faba0a80ee8456472118afb1c61ddc8965d849898b2eff9ad383c1533ad46f90309b",
+      "result": {
+        "error": "nonce"
+      }
+    },
+    {
+      "name": "no time",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a6e0a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f32100102030405060708090a0b0c0d0e0f101240ed7df59efbab844894d4a94f5141097ae5e12bceeadaa4e79d5f8079543c68452db5ce4b859f337ddb20af37c4e0e98bc3e0097d1bd05ac17c7e0da1cd75c2f7",
+      "result": {
+        "error": "time"
+      }
+    },
+    {
+      "name": "nanos out of range",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a7c0a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a0c0880a4a7da06108094ebdc0332100102030405060708090a0b0c0d0e0f101240de7dfa177d6aeb020d3350c7c11d6dca73e9b4c4d35ab5822fc81c8ade68ae6516bba8328eeac5a0afd95194ca7ff67973d10ec1fafc05983c5be941fc64351f",
+      "result": {
+        "error": "time"
+      }
+    },
+    {
+      "name": "negative nanos",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a81010a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a110880a4a7da0610ffffffffffffffffff0132100102030405060708090a0b0c0d0e0f10124060b83714dcef4c416ba887df13f38f73020052fee62eb2e6def0d8a967a62a225326368efd15fb81dada4585985dfd951f27563ff92366fbce47143dedaba6c2",
+      "result": {
+        "error": "time"
+      }
+    },
+    {
+      "name": "signed more than a window before now",
+      "now": {
+        "seconds": 1800000060,
+        "nanos": 1
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "error": "time"
+      }
+    },
+    {
+      "name": "signed more than a window after now",
+      "now": {
+        "seconds": 1799999939,
+        "nanos": 999999999
+      },
+      "body": "7b2274657874223a22647a6965c58420646f627279227d",
+      "signature": "0a760a116d6972726f72626f617264732d74657374120a6d616e69612f6563686f1a192f78626f617264732e6563686f2e76312e4563686f2f5361792220fbd6f3303d2ecf95957247513ee32a2623bfc9a784592ddcb5301c401f40378f2a060880a4a7da0632100102030405060708090a0b0c0d0e0f1012406615e09e77dd7079b93ba5e5d530793cf63734fe4f2fe4d8a73882eb64bb2f693434e704002bc66977ba1d2681bb472fcb264b3294f0492ca4848fb6dad0ea93",
+      "result": {
+        "error": "time"
+      }
+    }
+  ]
+}

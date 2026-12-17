@@ -186,6 +186,20 @@ def cases():
     ]
 
 
+def claims():
+    """The identity a delegation names, read before anything is checked: a guard needs it to know
+    which identity to ask the chain for. The envelope is strict here too."""
+    good = signed(content())
+    return [
+        {"name": "valid", "delegation": good.hex(), "identity": IDENTITY},
+        {"name": "signature by another key", "delegation": signed(content(identity=IDENTITY + 1), private=OTHER_PRIVATE).hex(), "identity": IDENTITY + 1},
+        {"name": "no identity", "delegation": signed(content(identity=0)).hex(), "error": "identity"},
+        {"name": "delegation is not protobuf", "delegation": "ffffff", "error": "decode"},
+        {"name": "unknown field in the envelope", "delegation": (good + field_varint(15, 7)).hex(), "error": "decode"},
+        {"name": "content is not protobuf", "delegation": signed(b"\x0a\xff").hex(), "error": "decode"},
+    ]
+
+
 def vectors():
     good = content()
     return {
@@ -198,6 +212,7 @@ def vectors():
             "delegation": delegation(good, sign(good)).hex(),
         },
         "cases": cases(),
+        "claims": claims(),
     }
 
 

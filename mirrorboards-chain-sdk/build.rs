@@ -1,5 +1,6 @@
 fn main() {
     korea_build::compile(&[
+        "mirrorboards/identity/v1/call.proto",
         "mirrorboards/identity/v1/delegation.proto",
         "mirrorboards/identity/v1/identity.proto",
         "mirrorboards/identity/v1/query.proto",

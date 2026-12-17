@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+// Podpis wywołania (D3, AF-Q185): klucz z delegacji podpisuje jedno wywołanie usługi
+// w imieniu tożsamości. Klient wysyła go w nagłówku `Aura-Signature`, a delegację
+// w `Aura-Delegation`; strażnik sprawdza oba (FW-181). Sprawdza go jedna implementacja,
+// w Rust, w SDK łańcucha (FW-186).
+package mirrorboards.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Treść podpisu wywołania, podpisywana jako bajty.
+message CallContent {
+  // Chain-id łańcucha Mirrorboards, na którym leży tożsamość dzwoniącego i cel: podpis nie
+  // przechodzi do innej sieci.
+  string chain_id = 1;
+  // Pełna nazwa tożsamości usługi, którą woła klient, np. `mania/echo`: podpis nie przechodzi
+  // do innej usługi tego samego typu.
+  string target = 2;
+  // Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
+  string method = 3;
+  // SHA-256 ciała żądania HTTP tak, jak idzie przez sieć: 32 bajty.
+  bytes body_sha256 = 4;
+  // Czas podpisu; strażnik przyjmuje go w oknie wokół swojego zegara.
+  google.protobuf.Timestamp time = 5;
+  // Losowe bajty, które strażnik pamięta do końca okna: 16 bajtów.
+  bytes nonce = 6;
+}
+
+// Podpisane wywołanie. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
+// sprawdza podpis, zanim zdekoduje treść.
+message CallSignature {
+  // Zakodowane CallContent.
+  bytes content = 1;
+  // Podpis kluczem z delegacji: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
+  // z niskim s; domena to `mirrorboards/identity/call/v1`.
+  bytes signature = 2;
+}

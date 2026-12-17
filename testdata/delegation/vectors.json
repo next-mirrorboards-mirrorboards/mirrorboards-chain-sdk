@@ -488,5 +488,37 @@
         "error": "signature"
       }
     }
+  ],
+  "claims": [
+    {
+      "name": "valid",
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb2",
+      "identity": 3
+    },
+    {
+      "name": "signature by another key",
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100418012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda061240105322d0af6b86fe444df06bf1d20e89456ef3d175ac4880880c084792aa15d41679dffe2d553fd58a76754ffb8ff76ef404a52b912dbca43effd4f1f2a409c1",
+      "identity": 4
+    },
+    {
+      "name": "no identity",
+      "delegation": "0a480a116d6972726f72626f617264732d7465737418012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0612408443d0ce46b8f4db9b78c42b4ac539586b376ea940e97dab7f14abf079116195608faced6b61b2bd32eba1f091a2cc97714f43beb448472955fea70dc4729f9a",
+      "error": "identity"
+    },
+    {
+      "name": "delegation is not protobuf",
+      "delegation": "ffffff",
+      "error": "decode"
+    },
+    {
+      "name": "unknown field in the envelope",
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27807",
+      "error": "decode"
+    },
+    {
+      "name": "content is not protobuf",
+      "delegation": "0a020aff1240edd1d6a5a65ada09557a1d4024d0fba3ad1237d0e486f13ccdba1d3ec15976951c1ee1a14e84056c5e8219f71c9d9d12b77eb4476184bde9db0238b55b44706f",
+      "error": "decode"
+    }
   ]
 }
