@@ -11,8 +11,9 @@ Reguły łańcucha Mirrorboards w jednym miejscu, dla Go i Rust, z jednym zestaw
 - `mirrorboards/`: kod Go z proto (gocosmos, `buf.gen.yaml`) i kod obok niego: codec, błędy,
   klucze.
 - `names/`, `services/`: reguły nazw tożsamości i wpisu usługi w Go.
-- `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami.
-- `testdata/`: wektory, czytane przez testy obu języków.
+- `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami i z weryfikacją delegacji.
+- `testdata/`: wektory, czytane przez testy obu języków; `testdata/gen/` to niezależne
+  generatory wektorów (Python, sama biblioteka standardowa).
 
 ## Nazwy tożsamości
 
@@ -27,6 +28,21 @@ Instalacja to chain-id aura chaina, w której działa usługa (do czasu spisu in
 do 50 znaków tej samej gramatyki co etykieta. Typ to pełna nazwa usługi proto
 `<wydawca>.<produkt>.v1.<Usługa>`, z wydawcą `xboards` albo `aura` (FW-76, FW-77), np.
 `xboards.echo.v1.Echo`. Wektory: `testdata/services/vectors.json`.
+
+## Delegacje
+
+Tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88, FW-186). `Delegation`
+niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 bajty r || s
+z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
+sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
+ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas. Odwołania zna łańcuch (zapytanie
+`Revocation`). Weryfikacja jest tylko w Rust (`delegation`); wektory
+`testdata/delegation/vectors.json` pisze `testdata/gen/delegation.py`:
+
+```
+python3 -B testdata/gen/delegation.py            # zapisuje wektory
+python3 -B testdata/gen/delegation.py --check    # sprawdza, czy plik się zgadza (robi to też test Rust)
+```
 
 ## Kod Go z proto
 

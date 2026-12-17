@@ -1,0 +1,196 @@
+//! Delegacje (FW-88, FW-186, K3-5): tożsamość pozwala innemu kluczowi podpisywać w jej imieniu.
+//! To jedyna implementacja sprawdzania delegacji; Go jej nie ma.
+//!
+//! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `DelegationContent` tak,
+//! jak przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Wektory:
+//! `testdata/delegation/vectors.json` z niezależnego generatora `testdata/gen/delegation.py`.
+
+/// Typy z `mirrorboards/identity/v1/delegation.proto`.
+pub mod proto {
+    connectrpc::include_generated!();
+    pub use mirrorboards::identity::v1::*;
+}
+
+use buffa::Message;
+use buffa_types::google::protobuf::Timestamp;
+use k256::ecdsa::signature::{Signer, Verifier};
+use k256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use proto::{Delegation, DelegationContent, DelegationKind};
+
+/// Domena podpisu delegacji.
+pub const DOMAIN: &[u8] = b"mirrorboards/identity/delegation/v1";
+/// Najdłuższa delegacja klucza urządzenia (FW-88): 30 dni.
+pub const CLIENT_MAX_LIFETIME_SECONDS: i64 = 30 * 24 * 3600;
+
+/// Tożsamość, która wystawiła delegację, tak jak podaje ją łańcuch Mirrorboards.
+#[derive(Debug, Clone, Copy)]
+pub struct Issuer<'a> {
+    /// Chain-id łańcucha Mirrorboards.
+    pub chain_id: &'a str,
+    /// Numer tożsamości.
+    pub identity: u64,
+    /// Klucz tożsamości: skompresowany klucz publiczny secp256k1, 33 bajty.
+    pub key: &'a [u8],
+}
+
+/// Sprawdzona delegacja.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verified {
+    /// Rodzaj delegacji.
+    pub kind: DelegationKind,
+    /// Klucz, który dostał delegację.
+    pub key: Vec<u8>,
+    /// Początek ważności.
+    pub not_before: Timestamp,
+    /// Koniec ważności.
+    pub not_after: Timestamp,
+}
+
+/// Powód odmowy; nazwa w wektorach w nawiasie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum DelegationError {
+    /// Podpis nie jest podpisem klucza wystawcy nad domeną i treścią (`signature`).
+    #[error("the signature is not the issuer's over the delegation domain and content")]
+    Signature,
+    /// Bajty nie są delegacją ani jej treścią (`decode`).
+    #[error("the bytes are not a delegation")]
+    Decode,
+    /// Delegacja należy do innego łańcucha (`chain_id`).
+    #[error("the delegation belongs to another chain")]
+    ChainId,
+    /// Delegacja należy do innej tożsamości (`identity`).
+    #[error("the delegation belongs to another identity")]
+    Identity,
+    /// Rodzaj delegacji jest pusty albo nieznany (`kind`).
+    #[error("the delegation has no known kind")]
+    Kind,
+    /// Klucz delegacji nie jest skompresowanym kluczem secp256k1 (`key`).
+    #[error("the delegated key is not a compressed secp256k1 key")]
+    Key,
+    /// Okres ważności jest niepełny albo pusty (`window`).
+    #[error("the validity window is missing or empty")]
+    Window,
+    /// Delegacja trwa dłużej niż pozwala jej rodzaj (`lifetime`).
+    #[error("the delegation lasts longer than its kind allows")]
+    Lifetime,
+    /// Delegacja jeszcze nie obowiązuje (`not_yet_valid`).
+    #[error("the delegation is not valid yet")]
+    NotYetValid,
+    /// Delegacja już wygasła (`expired`).
+    #[error("the delegation has expired")]
+    Expired,
+}
+
+/// Błąd podpisu delegacji.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the private key is not a secp256k1 key")]
+pub struct SignError;
+
+/// Sprawdza delegację: najpierw podpis nad bajtami treści, potem treść, na końcu czas `now`.
+/// Odwołań nie sprawdza: te zna łańcuch (zapytanie `Revocation`).
+pub fn verify(
+    delegation: &[u8],
+    issuer: &Issuer<'_>,
+    now: &Timestamp,
+) -> Result<Verified, DelegationError> {
+    let delegation =
+        Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
+    verify_signature(issuer.key, &delegation.content, &delegation.signature)?;
+
+    let content = DelegationContent::decode_from_slice(&delegation.content)
+        .map_err(|_| DelegationError::Decode)?;
+    if content.chain_id != issuer.chain_id {
+        return Err(DelegationError::ChainId);
+    }
+    if content.identity != issuer.identity {
+        return Err(DelegationError::Identity);
+    }
+    let kind = match content.kind.as_known() {
+        Some(DelegationKind::DELEGATION_KIND_CLIENT) => DelegationKind::DELEGATION_KIND_CLIENT,
+        Some(DelegationKind::DELEGATION_KIND_UNSPECIFIED) | None => {
+            return Err(DelegationError::Kind);
+        }
+    };
+    if !is_key(&content.key) {
+        return Err(DelegationError::Key);
+    }
+
+    let (Some(not_before), Some(not_after)) = (
+        content.not_before.as_option(),
+        content.not_after.as_option(),
+    ) else {
+        return Err(DelegationError::Window);
+    };
+    if !is_time(not_before) || !is_time(not_after) || instant(not_after) <= instant(not_before) {
+        return Err(DelegationError::Window);
+    }
+    if instant(not_after) - instant(not_before) > i128::from(CLIENT_MAX_LIFETIME_SECONDS) * NANOS {
+        return Err(DelegationError::Lifetime);
+    }
+    if instant(now) < instant(not_before) {
+        return Err(DelegationError::NotYetValid);
+    }
+    if instant(now) >= instant(not_after) {
+        return Err(DelegationError::Expired);
+    }
+
+    Ok(Verified {
+        kind,
+        key: content.key.clone(),
+        not_before: not_before.clone(),
+        not_after: not_after.clone(),
+    })
+}
+
+/// Podpisuje treść kluczem tożsamości (RFC 6979, niskie s) i zwraca bajty delegacji.
+pub fn sign(content: &DelegationContent, private_key: &[u8]) -> Result<Vec<u8>, SignError> {
+    // `from_slice` dopełnia krótsze klucze zerami; klucz ma mieć dokładnie 32 bajty.
+    if private_key.len() != 32 {
+        return Err(SignError);
+    }
+    let signing_key = SigningKey::from_slice(private_key).map_err(|_| SignError)?;
+
+    let content = content.encode_to_vec();
+    let signature: Signature = signing_key.sign(&signed_message(&content));
+    let delegation = Delegation {
+        content,
+        signature: signature.to_bytes().to_vec(),
+        ..Default::default()
+    };
+    Ok(delegation.encode_to_vec())
+}
+
+const NANOS: i128 = 1_000_000_000;
+
+fn signed_message(content: &[u8]) -> Vec<u8> {
+    [DOMAIN, content].concat()
+}
+
+/// Podpis 64 bajty r || s, z niskim s, nad SHA-256(domena || treść). Wysokie s odrzuca już
+/// weryfikacja k256 (wektor „high s”).
+fn verify_signature(key: &[u8], content: &[u8], signature: &[u8]) -> Result<(), DelegationError> {
+    let key = parse_key(key).ok_or(DelegationError::Signature)?;
+    let signature = Signature::from_slice(signature).map_err(|_| DelegationError::Signature)?;
+    key.verify(&signed_message(content), &signature)
+        .map_err(|_| DelegationError::Signature)
+}
+
+/// Skompresowany klucz publiczny secp256k1 (33 bajty, przedrostek 0x02 albo 0x03), jak `ParseKey` w Go.
+fn parse_key(key: &[u8]) -> Option<VerifyingKey> {
+    if key.len() != 33 || !matches!(key[0], 0x02 | 0x03) {
+        return None;
+    }
+    VerifyingKey::from_sec1_bytes(key).ok()
+}
+
+fn is_key(key: &[u8]) -> bool {
+    parse_key(key).is_some()
+}
+
+fn is_time(time: &Timestamp) -> bool {
+    (0..1_000_000_000).contains(&time.nanos)
+}
+
+fn instant(time: &Timestamp) -> i128 {
+    i128::from(time.seconds) * NANOS + i128::from(time.nanos)
+}

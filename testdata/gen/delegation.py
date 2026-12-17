@@ -1,0 +1,194 @@
+"""Vectors of delegations (FW-88, K3-5): testdata/delegation/vectors.json.
+
+An implementation independent of the Rust code in mirrorboards-chain-sdk: its own protobuf
+encoding, SHA-256 and secp256k1 from the Python standard library. Run from the repository root:
+
+    python3 -B testdata/gen/delegation.py           # writes the vectors
+    python3 -B testdata/gen/delegation.py --check   # fails when the file differs
+
+The signature covers SHA-256(domain || content), where content are the bytes of
+DelegationContent as sent (FW-69); a verifier checks it before it decodes the content.
+"""
+
+import json
+import pathlib
+import sys
+
+import secp256k1
+
+DOMAIN = b"mirrorboards/identity/delegation/v1"
+CHAIN_ID = "mirrorboards-test"
+DAY = 24 * 3600
+CLIENT_MAX_LIFETIME = 30 * DAY
+KIND_UNSPECIFIED, KIND_CLIENT = 0, 1
+KINDS = {KIND_UNSPECIFIED: "DELEGATION_KIND_UNSPECIFIED", KIND_CLIENT: "DELEGATION_KIND_CLIENT"}
+
+# Test keys only: no network knows them.
+IDENTITY_PRIVATE = bytes.fromhex("1f" * 32)
+OTHER_PRIVATE = bytes.fromhex("2e" * 32)
+DEVICE_PRIVATE = bytes.fromhex("3d" * 32)
+IDENTITY = 3
+NOW = 1_800_000_000
+
+
+def varint(value):
+    out = bytearray()
+    while True:
+        low = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(low | 0x80)
+        else:
+            out.append(low)
+            return bytes(out)
+
+
+def field_varint(number, value):
+    return varint(number << 3) + varint(value) if value else b""
+
+
+def field_bytes(number, value):
+    return varint(number << 3 | 2) + varint(len(value)) + value if value else b""
+
+
+def timestamp(seconds, nanos=0):
+    return field_varint(1, seconds) + field_varint(2, nanos)
+
+
+def field_message(number, value):
+    if value is None:
+        return b""
+    return varint(number << 3 | 2) + varint(len(value)) + value
+
+
+def content(
+    chain_id=CHAIN_ID,
+    identity=IDENTITY,
+    kind=KIND_CLIENT,
+    key=None,
+    not_before=(NOW - DAY, 0),
+    not_after=(NOW + DAY, 0),
+    extra=b"",
+):
+    """The bytes of DelegationContent; None leaves a field out."""
+    key = secp256k1.public_key(DEVICE_PRIVATE) if key is None else key
+    return (
+        field_bytes(1, chain_id.encode())
+        + field_varint(2, identity)
+        + field_varint(3, kind)
+        + field_bytes(4, key)
+        + field_message(5, None if not_before is None else timestamp(*not_before))
+        + field_message(6, None if not_after is None else timestamp(*not_after))
+        + extra
+    )
+
+
+def delegation(content_bytes, signature):
+    return field_bytes(1, content_bytes) + field_bytes(2, signature)
+
+
+def sign(content_bytes, private=IDENTITY_PRIVATE, domain=DOMAIN):
+    return secp256k1.sign(private, domain + content_bytes)
+
+
+def time(seconds, nanos=0):
+    return {"seconds": seconds, "nanos": nanos}
+
+
+def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0), signature=None):
+    return {
+        "name": name,
+        "now": time(*now),
+        "delegation": delegation(content_bytes, signature or sign(content_bytes)).hex(),
+        "result": {
+            "kind": KINDS[KIND_CLIENT],
+            "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
+            "not_before": time(*not_before),
+            "not_after": time(*not_after),
+        },
+    }
+
+
+def refused(name, delegation_bytes, error, now=(NOW, 0)):
+    return {"name": name, "now": time(*now), "delegation": delegation_bytes.hex(), "result": {"error": error}}
+
+
+def signed(content_bytes, **kwargs):
+    return delegation(content_bytes, sign(content_bytes, **kwargs))
+
+
+def cases():
+    good = content()
+    window = ((NOW - DAY, 0), (NOW + DAY, 0))
+    thirty_days = content(not_before=(NOW, 0), not_after=(NOW + CLIENT_MAX_LIFETIME, 0))
+    good_signature = sign(good)
+
+    return [
+        accepted("valid", good, *window),
+        accepted("lifetime of exactly 30 days", thirty_days, (NOW, 0), (NOW + CLIENT_MAX_LIFETIME, 0)),
+        accepted("at not_before", good, *window, now=(NOW - DAY, 0)),
+        accepted("one nanosecond before not_after", good, *window, now=(NOW + DAY - 1, 999_999_999)),
+        accepted(
+            "unknown field in the content",
+            content(extra=field_varint(15, 7)),
+            *window,
+        ),
+        refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
+        refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
+        refused("signature without the domain", signed(good, domain=b""), "signature"),
+        refused("high s", delegation(good, secp256k1.high_s(good_signature)), "signature"),
+        refused("signature of 63 bytes", delegation(good, good_signature[:63]), "signature"),
+        refused("no signature", delegation(good, b""), "signature"),
+        refused("content changed after signing", delegation(good + field_varint(15, 7), good_signature), "signature"),
+        refused("delegation is not protobuf", b"\xff\xff\xff", "decode"),
+        refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
+        refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
+        refused("other identity", signed(content(identity=IDENTITY + 1)), "identity"),
+        refused("no kind", signed(content(kind=KIND_UNSPECIFIED)), "kind"),
+        refused("unknown kind", signed(content(kind=9)), "kind"),
+        refused("key of 32 bytes", signed(content(key=secp256k1.public_key(DEVICE_PRIVATE)[:32])), "key"),
+        refused("key not on the curve", signed(content(key=b"\x02" + b"\xff" * 32)), "key"),
+        refused("no not_before", signed(content(not_before=None)), "window"),
+        refused("no not_after", signed(content(not_after=None)), "window"),
+        refused("not_after before not_before", signed(content(not_before=(NOW, 0), not_after=(NOW - 1, 0))), "window"),
+        refused("not_after equal to not_before", signed(content(not_before=(NOW, 0), not_after=(NOW, 0))), "window"),
+        refused("nanos out of range", signed(content(not_after=(NOW + DAY, 1_000_000_000))), "window"),
+        refused(
+            "lifetime of 30 days and one nanosecond",
+            signed(content(not_before=(NOW, 0), not_after=(NOW + CLIENT_MAX_LIFETIME, 1))),
+            "lifetime",
+        ),
+        refused("before not_before", signed(good), "not_yet_valid", now=(NOW - DAY - 1, 999_999_999)),
+        refused("at not_after", signed(good), "expired", now=(NOW + DAY, 0)),
+    ]
+
+
+def vectors():
+    good = content()
+    return {
+        "domain": DOMAIN.decode(),
+        "chain_id": CHAIN_ID,
+        "issuer": {"identity": IDENTITY, "key": secp256k1.public_key(IDENTITY_PRIVATE).hex()},
+        "signing": {
+            "private_key": IDENTITY_PRIVATE.hex(),
+            "content": good.hex(),
+            "delegation": delegation(good, sign(good)).hex(),
+        },
+        "cases": cases(),
+    }
+
+
+def main():
+    path = pathlib.Path(__file__).resolve().parent.parent / "delegation" / "vectors.json"
+    text = json.dumps(vectors(), indent=2) + "\n"
+    if sys.argv[1:] == ["--check"]:
+        if path.read_text() != text:
+            sys.exit(f"{path} differs from the generator; run python3 -B testdata/gen/delegation.py")
+        return
+    if sys.argv[1:]:
+        sys.exit("usage: delegation.py [--check]")
+    path.write_text(text)
+
+
+if __name__ == "__main__":
+    main()
