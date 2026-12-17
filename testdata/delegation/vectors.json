@@ -117,27 +117,6 @@
       }
     },
     {
-      "name": "unknown field in the envelope",
-      "now": {
-        "seconds": 1800000000,
-        "nanos": 0
-      },
-      "revoked": false,
-      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27807",
-      "result": {
-        "kind": "DELEGATION_KIND_CLIENT",
-        "key": "022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b0",
-        "not_before": {
-          "seconds": 1799913600,
-          "nanos": 0
-        },
-        "not_after": {
-          "seconds": 1800086400,
-          "nanos": 0
-        }
-      }
-    },
-    {
       "name": "signature by another key",
       "now": {
         "seconds": 1800000000,
@@ -253,6 +232,18 @@
       },
       "revoked": false,
       "delegation": "ffffff",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the envelope",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda06124084a21ae19acdfba99e4290bddf07828cab5a4f2bb8fc286d4af88cde75454dd5395847b7061ed7796095a931d345648f5cf8b0c571baed77a5f5629fb41b1cb27807",
       "result": {
         "error": "decode"
       }

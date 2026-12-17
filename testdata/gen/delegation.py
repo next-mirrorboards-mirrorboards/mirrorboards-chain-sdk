@@ -7,8 +7,9 @@ encoding, SHA-256 and secp256k1 from the Python standard library. Run from the r
     python3 -B testdata/gen/delegation.py --check   # fails when the file differs
 
 The signature covers SHA-256(domain || content), where content are the bytes of
-DelegationContent as sent (FW-69); a verifier checks it before it decodes the content, and
-checks the revocation of the delegated key last. A case says whether the chain has revoked it.
+DelegationContent as sent (FW-69); a verifier checks it before it decodes the content and
+refuses unknown fields in the envelope. The revocation of the delegated key comes last, in a
+second stage with the state from the chain; a case says whether the chain has revoked it.
 """
 
 import json
@@ -98,12 +99,12 @@ def time(seconds, nanos=0):
     return {"seconds": seconds, "nanos": nanos}
 
 
-def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0), envelope_extra=b""):
+def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0)):
     return {
         "name": name,
         "now": time(*now),
         "revoked": False,
-        "delegation": (delegation(content_bytes, sign(content_bytes)) + envelope_extra).hex(),
+        "delegation": delegation(content_bytes, sign(content_bytes)).hex(),
         "result": {
             "kind": KINDS[KIND_CLIENT],
             "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
@@ -143,8 +144,7 @@ def cases():
             content(extra=field_varint(15, 7)),
             *window,
         ),
-        # Podpis obejmuje tylko treść; nieznane pole koperty niczego nie zmienia.
-        accepted("unknown field in the envelope", good, *window, envelope_extra=field_varint(15, 7)),
+
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
         refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
         refused("signature without the domain", signed(good, domain=b""), "signature"),
@@ -156,6 +156,8 @@ def cases():
         refused("content and signature both wrong", delegation(b"\x0a\xff", good_signature), "signature"),
         refused("content changed after signing", delegation(good + field_varint(15, 7), good_signature), "signature"),
         refused("delegation is not protobuf", b"\xff\xff\xff", "decode"),
+        # Koperta jest ścisła: nieznane pole to błąd, choć podpis treści jest dobry.
+        refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("other identity", signed(content(identity=IDENTITY + 1)), "identity"),

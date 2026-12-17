@@ -35,8 +35,10 @@ Tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88, FW-186). 
 niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 bajty r || s
 z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
 sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
-ważności (klucz urządzenia `CLIENT` najwyżej 30 dni), czas i na końcu odwołanie. Odwołania zna
-łańcuch (zapytanie `Revocation`), więc `verify_unrevoked` nie da się wywołać bez ich stanu.
+ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas; koperta nie może mieć nieznanych
+pól. To pierwszy etap, `verify`, który daje `VerifiedDelegation`. Odwołania zna łańcuch
+(zapytanie `Revocation`), więc drugi etap, `unrevoked(stan)`, przyjmuje stan z łańcucha i dopiero
+on daje `AuthorizedDelegation`, która autoryzuje klucz.
 Weryfikacja jest tylko w Rust (`delegation`); wektory
 `testdata/delegation/vectors.json` pisze `testdata/gen/delegation.py`:
 

@@ -33,17 +33,70 @@ pub struct Issuer<'a> {
     pub key: &'a [u8],
 }
 
-/// Sprawdzona delegacja.
+/// Delegacja po pierwszym etapie: podpis, treść i czas są sprawdzone, odwołanie jeszcze nie.
+/// Do autoryzacji służy dopiero [`AuthorizedDelegation`] z [`VerifiedDelegation::unrevoked`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct Verified {
+pub struct VerifiedDelegation {
+    delegation: AuthorizedDelegation,
+}
+
+impl VerifiedDelegation {
+    /// Klucz, który dostał delegację: o jego odwołanie trzeba zapytać łańcuch (zapytanie
+    /// `Revocation` o tożsamość wystawcy i ten klucz).
+    pub fn key(&self) -> &[u8] {
+        &self.delegation.key
+    }
+
+    /// Drugi etap: stan odwołania klucza z łańcucha.
+    pub fn unrevoked(
+        self,
+        revocation: Revocation,
+    ) -> Result<AuthorizedDelegation, DelegationError> {
+        match revocation {
+            Revocation::NotRevoked => Ok(self.delegation),
+            Revocation::Revoked => Err(DelegationError::Revoked),
+        }
+    }
+}
+
+/// Stan odwołania klucza delegacji na łańcuchu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Revocation {
+    /// Tożsamość nie odwołała delegacji tego klucza.
+    NotRevoked,
+    /// Tożsamość odwołała delegację tego klucza.
+    Revoked,
+}
+
+/// Delegacja sprawdzona w całości, z odwołaniem; tylko ona autoryzuje klucz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorizedDelegation {
+    kind: DelegationKind,
+    key: Vec<u8>,
+    not_before: Timestamp,
+    not_after: Timestamp,
+}
+
+impl AuthorizedDelegation {
     /// Rodzaj delegacji.
-    pub kind: DelegationKind,
+    pub fn kind(&self) -> DelegationKind {
+        self.kind
+    }
+
     /// Klucz, który dostał delegację.
-    pub key: Vec<u8>,
+    pub fn key(&self) -> &[u8] {
+        &self.key
+    }
+
     /// Początek ważności.
-    pub not_before: Timestamp,
+    pub fn not_before(&self) -> &Timestamp {
+        &self.not_before
+    }
+
     /// Koniec ważności.
-    pub not_after: Timestamp,
+    pub fn not_after(&self) -> &Timestamp {
+        &self.not_after
+    }
 }
 
 /// Powód odmowy; nazwa w wektorach w nawiasie.
@@ -52,7 +105,7 @@ pub enum DelegationError {
     /// Podpis nie jest podpisem klucza wystawcy nad domeną i treścią (`signature`).
     #[error("the signature is not the issuer's over the delegation domain and content")]
     Signature,
-    /// Bajty nie są delegacją ani jej treścią (`decode`).
+    /// Bajty nie są delegacją ani jej treścią albo koperta ma nieznane pola (`decode`).
     #[error("the bytes are not a delegation")]
     Decode,
     /// Delegacja należy do innego łańcucha (`chain_id`).
@@ -89,17 +142,20 @@ pub enum DelegationError {
 #[error("the private key is not a secp256k1 key")]
 pub struct SignError;
 
-/// Sprawdza delegację razem z odwołaniami: najpierw podpis nad bajtami treści, potem treść,
-/// czas `now`, a na końcu `is_revoked(klucz z delegacji)`. Odwołania zna łańcuch (zapytanie
-/// `Revocation` o tożsamość wystawcy i ten klucz); bez ich stanu delegacji sprawdzić się nie da.
-pub fn verify_unrevoked(
+/// Pierwszy etap sprawdzania delegacji: najpierw koperta (bez nieznanych pól) i podpis nad
+/// bajtami treści, potem treść i czas `now`. Odwołanie sprawdza drugi etap,
+/// [`VerifiedDelegation::unrevoked`], ze stanem z łańcucha.
+pub fn verify(
     delegation: &[u8],
     issuer: &Issuer<'_>,
     now: &Timestamp,
-    is_revoked: impl FnOnce(&[u8]) -> bool,
-) -> Result<Verified, DelegationError> {
+) -> Result<VerifiedDelegation, DelegationError> {
     let delegation =
         Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
+
+    if !delegation.__buffa_unknown_fields.is_empty() {
+        return Err(DelegationError::Decode);
+    }
 
     verify_signature(issuer.key, &delegation.content, &delegation.signature)?;
 
@@ -148,15 +204,13 @@ pub fn verify_unrevoked(
         return Err(DelegationError::Expired);
     }
 
-    if is_revoked(&content.key) {
-        return Err(DelegationError::Revoked);
-    }
-
-    Ok(Verified {
-        kind,
-        key: content.key.clone(),
-        not_before: not_before.clone(),
-        not_after: not_after.clone(),
+    Ok(VerifiedDelegation {
+        delegation: AuthorizedDelegation {
+            kind,
+            key: content.key.clone(),
+            not_before: not_before.clone(),
+            not_after: not_after.clone(),
+        },
     })
 }
 

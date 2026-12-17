@@ -3,7 +3,8 @@
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use mirrorboards_chain_sdk::delegation::{
-    self, DelegationError, Issuer, Verified, proto::DelegationContent, proto::DelegationKind,
+    self, AuthorizedDelegation, DelegationError, Issuer, Revocation, proto::DelegationContent,
+    proto::DelegationKind,
 };
 use serde::Deserialize;
 
@@ -123,15 +124,14 @@ fn delegations_follow_the_vectors() {
 
     for case in &vectors.cases {
         let bytes = hex::decode(&case.delegation).unwrap();
-        let got = delegation::verify_unrevoked(&bytes, &issuer, &timestamp(&case.now), |key| {
-            assert_eq!(
-                key.len(),
-                33,
-                "{}: revocation asked for a key of {} bytes",
-                case.name,
-                key.len()
-            );
-            case.revoked
+        let revocation = if case.revoked {
+            Revocation::Revoked
+        } else {
+            Revocation::NotRevoked
+        };
+        let got = delegation::verify(&bytes, &issuer, &timestamp(&case.now)).and_then(|verified| {
+            assert_eq!(verified.key().len(), 33, "{}", case.name);
+            verified.unrevoked(revocation)
         });
         match &case.result {
             Outcome::Accepted {
@@ -140,12 +140,22 @@ fn delegations_follow_the_vectors() {
                 not_before,
                 not_after,
             } => {
-                let verified: Verified =
+                let authorized: AuthorizedDelegation =
                     got.unwrap_or_else(|error| panic!("{}: refused with {error}", case.name));
-                assert_eq!(kind_name(verified.kind), kind, "{}", case.name);
-                assert_eq!(hex::encode(&verified.key), *key, "{}", case.name);
-                assert_eq!(verified.not_before, timestamp(not_before), "{}", case.name);
-                assert_eq!(verified.not_after, timestamp(not_after), "{}", case.name);
+                assert_eq!(kind_name(authorized.kind()), kind, "{}", case.name);
+                assert_eq!(hex::encode(authorized.key()), *key, "{}", case.name);
+                assert_eq!(
+                    *authorized.not_before(),
+                    timestamp(not_before),
+                    "{}",
+                    case.name
+                );
+                assert_eq!(
+                    *authorized.not_after(),
+                    timestamp(not_after),
+                    "{}",
+                    case.name
+                );
             }
             Outcome::Refused { error } => match got {
                 Ok(_) => panic!("{}: accepted, want {error}", case.name),
@@ -183,8 +193,15 @@ fn a_signed_delegation_verifies() {
 
     let signed = delegation::sign(&content, &private_key).unwrap();
     let now = content.not_before.as_option().unwrap().clone();
-    let verified = delegation::verify_unrevoked(&signed, &issuer, &now, |_| false).unwrap();
-    assert_eq!(verified.key, content.key);
+    let verified = delegation::verify(&signed, &issuer, &now).unwrap();
+    assert_eq!(verified.key(), content.key.as_slice());
+
+    let authorized = verified.clone().unrevoked(Revocation::NotRevoked).unwrap();
+    assert_eq!(authorized.key(), content.key.as_slice());
+    assert_eq!(
+        verified.unrevoked(Revocation::Revoked),
+        Err(DelegationError::Revoked)
+    );
 }
 
 #[test]
