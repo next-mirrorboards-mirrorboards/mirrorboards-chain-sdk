@@ -2,7 +2,7 @@
 //
 // Etykieta ma od 1 do 32 znaków a-z, 0-9 i '-', zaczyna się literą, nie kończy się '-'
 // i nie ma "--". Nazwa najwyższego poziomu to jedna etykieta o długości co najmniej 3.
-// Nazwa w przestrzeni organizacji to nazwa najwyższego poziomu, '/' i etykieta, np.
+// Nazwa w przestrzeni tożsamości najwyższego poziomu to jej nazwa, '/' i etykieta, np.
 // `mania/echo`; głębiej się nie zagnieżdża. Te same reguły ma crate mirrorboards-chain-sdk,
 // a obie implementacje czytają wektory z testdata/names/vectors.json.
 //
@@ -16,7 +16,7 @@ const (
 	MaxLabelLength = 32
 	// MinTopLevelLength to najkrótsza nazwa najwyższego poziomu.
 	MinTopLevelLength = 3
-	// Separator łączy nazwę organizacji z etykietą.
+	// Separator łączy nazwę tożsamości najwyższego poziomu z etykietą.
 	Separator = "/"
 )
 

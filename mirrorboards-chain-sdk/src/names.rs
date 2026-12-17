@@ -2,7 +2,7 @@
 //!
 //! Etykieta ma od 1 do 32 znaków a-z, 0-9 i '-', zaczyna się literą, nie kończy się '-'
 //! i nie ma "--". Nazwa najwyższego poziomu to jedna etykieta o długości co najmniej 3.
-//! Nazwa w przestrzeni organizacji to nazwa najwyższego poziomu, '/' i etykieta, np.
+//! Nazwa w przestrzeni tożsamości najwyższego poziomu to jej nazwa, '/' i etykieta, np.
 //! `mania/echo`; głębiej się nie zagnieżdża. Wektory: `testdata/names/vectors.json`.
 
 use std::fmt;
@@ -11,7 +11,7 @@ use std::fmt;
 pub const MAX_LABEL_LENGTH: usize = 32;
 /// Najkrótsza nazwa najwyższego poziomu.
 pub const MIN_TOP_LEVEL_LENGTH: usize = 3;
-/// Łączy nazwę organizacji z etykietą.
+/// Łączy nazwę tożsamości najwyższego poziomu z etykietą.
 pub const SEPARATOR: char = '/';
 
 /// Nazwa tożsamości rozłożona na części; `owner` jest pusty dla nazwy najwyższego poziomu.
