@@ -36,9 +36,10 @@ niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 baj
 z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
 sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
 ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas; koperta nie może mieć nieznanych
-pól. To pierwszy etap, `verify`, który daje `VerifiedDelegation`. Odwołania zna łańcuch
-(zapytanie `Revocation`), więc drugi etap, `unrevoked(stan)`, przyjmuje stan z łańcucha i dopiero
-on daje `AuthorizedDelegation`, która autoryzuje klucz.
+pól. To pierwszy etap, `verify`, który daje `VerifiedDelegation` (bez `Clone`). Odwołania zna
+łańcuch (zapytanie `Revocation`), więc drugi etap, `unrevoked(stan, now)`, przyjmuje stan
+z łańcucha, sprawdza jeszcze raz okres ważności w chwili `now` i dopiero on daje
+`AuthorizedDelegation`, która autoryzuje klucz.
 Weryfikacja jest tylko w Rust (`delegation`); wektory
 `testdata/delegation/vectors.json` pisze `testdata/gen/delegation.py`:
 
@@ -46,6 +47,14 @@ Weryfikacja jest tylko w Rust (`delegation`); wektory
 python3 -B testdata/gen/delegation.py            # zapisuje wektory
 python3 -B testdata/gen/delegation.py --check    # sprawdza, czy plik się zgadza (robi to też test Rust)
 ```
+
+## Gaz tożsamości
+
+Łańcuch nie ma opłat, a klient daje każdej transakcji z jedną wiadomością tożsamości stały
+limit `IdentityGasLimit` (200 000), bez symulacji. Transakcja, która zakłada konto nowego klucza,
+musi mieć w chwili zakładania konta jeszcze `CreateAccountGas` (100 000) gazu; zużywa w całości
+mniej, więc limit z symulacji dałby odmowę. Stałe: Go `identityv1`, Rust `gas`; wartości
+w `testdata/gas/vectors.json`.
 
 ## Kod Go z proto
 

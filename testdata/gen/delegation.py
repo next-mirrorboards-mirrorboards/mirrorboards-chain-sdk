@@ -182,6 +182,7 @@ def cases():
         refused("revoked", signed(good), "revoked", revoked=True),
         # Odwołanie sprawdza się na końcu.
         refused("revoked and expired", signed(good), "expired", now=(NOW + DAY, 0), revoked=True),
+        refused("revoked and signed by another key", signed(good, private=OTHER_PRIVATE), "signature", revoked=True),
     ]
 
 

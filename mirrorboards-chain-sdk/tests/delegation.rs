@@ -131,7 +131,7 @@ fn delegations_follow_the_vectors() {
         };
         let got = delegation::verify(&bytes, &issuer, &timestamp(&case.now)).and_then(|verified| {
             assert_eq!(verified.key().len(), 33, "{}", case.name);
-            verified.unrevoked(revocation)
+            verified.unrevoked(revocation, &timestamp(&case.now))
         });
         match &case.result {
             Outcome::Accepted {
@@ -196,11 +196,24 @@ fn a_signed_delegation_verifies() {
     let verified = delegation::verify(&signed, &issuer, &now).unwrap();
     assert_eq!(verified.key(), content.key.as_slice());
 
-    let authorized = verified.clone().unrevoked(Revocation::NotRevoked).unwrap();
+    let authorized = verified.unrevoked(Revocation::NotRevoked, &now).unwrap();
     assert_eq!(authorized.key(), content.key.as_slice());
+
+    let verify_again = || delegation::verify(&signed, &issuer, &now).unwrap();
     assert_eq!(
-        verified.unrevoked(Revocation::Revoked),
+        verify_again().unrevoked(Revocation::Revoked, &now),
         Err(DelegationError::Revoked)
+    );
+
+    // Okres ważności liczy się jeszcze raz w drugim etapie: delegacja, która wygasła po
+    // pierwszym, nie autoryzuje, nawet gdy nie jest odwołana.
+    let later = Timestamp {
+        seconds: content.not_after.as_option().unwrap().seconds,
+        ..Default::default()
+    };
+    assert_eq!(
+        verify_again().unrevoked(Revocation::NotRevoked, &later),
+        Err(DelegationError::Expired)
     );
 }
 

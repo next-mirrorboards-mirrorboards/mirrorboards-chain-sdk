@@ -1,0 +1,5 @@
+{
+  "description": "Gas of identity transactions. The chain has no fees, so a client takes a fixed gas limit instead of simulating: a transaction that creates its signer's account must still have create_account_gas left when the account is created, more than the transaction uses in all, so a limit taken from a simulation would be refused. Go and Rust both check their constants against this file.",
+  "create_account_gas": 100000,
+  "identity_gas_limit": 200000
+}

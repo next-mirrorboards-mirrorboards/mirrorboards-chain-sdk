@@ -2,6 +2,7 @@
 //! repozytorium, a obie implementacje czytają wektory z `testdata/`.
 
 pub mod delegation;
+pub mod gas;
 pub mod names;
 pub mod services;
 

@@ -35,7 +35,8 @@ pub struct Issuer<'a> {
 
 /// Delegacja po pierwszym etapie: podpis, treść i czas są sprawdzone, odwołanie jeszcze nie.
 /// Do autoryzacji służy dopiero [`AuthorizedDelegation`] z [`VerifiedDelegation::unrevoked`].
-#[derive(Debug, Clone, PartialEq)]
+/// Nie da się jej skopiować: jeden wynik pierwszego etapu daje najwyżej jedną autoryzację.
+#[derive(Debug, PartialEq)]
 pub struct VerifiedDelegation {
     delegation: AuthorizedDelegation,
 }
@@ -47,11 +48,16 @@ impl VerifiedDelegation {
         &self.delegation.key
     }
 
-    /// Drugi etap: stan odwołania klucza z łańcucha.
+    /// Drugi etap: stan odwołania klucza z łańcucha i czas `now`, w którym klucz ma działać.
+    /// Między etapami mija czas (zapytanie o odwołanie), więc okres ważności jest sprawdzany
+    /// jeszcze raz, przed odwołaniem.
     pub fn unrevoked(
         self,
         revocation: Revocation,
+        now: &Timestamp,
     ) -> Result<AuthorizedDelegation, DelegationError> {
+        current(&self.delegation.not_before, &self.delegation.not_after, now)?;
+
         match revocation {
             Revocation::NotRevoked => Ok(self.delegation),
             Revocation::Revoked => Err(DelegationError::Revoked),
@@ -196,13 +202,7 @@ pub fn verify(
         return Err(DelegationError::Lifetime);
     }
 
-    if instant(now) < instant(not_before) {
-        return Err(DelegationError::NotYetValid);
-    }
-
-    if instant(now) >= instant(not_after) {
-        return Err(DelegationError::Expired);
-    }
+    current(not_before, not_after, now)?;
 
     Ok(VerifiedDelegation {
         delegation: AuthorizedDelegation {
@@ -265,4 +265,21 @@ fn is_time(time: &Timestamp) -> bool {
 
 fn instant(time: &Timestamp) -> i128 {
     i128::from(time.seconds) * NANOS + i128::from(time.nanos)
+}
+
+/// Sprawdza, że `now` leży w okresie ważności `[not_before, not_after)`.
+fn current(
+    not_before: &Timestamp,
+    not_after: &Timestamp,
+    now: &Timestamp,
+) -> Result<(), DelegationError> {
+    if instant(now) < instant(not_before) {
+        return Err(DelegationError::NotYetValid);
+    }
+
+    if instant(now) >= instant(not_after) {
+        return Err(DelegationError::Expired);
+    }
+
+    Ok(())
 }

@@ -475,6 +475,18 @@
       "result": {
         "error": "expired"
       }
+    },
+    {
+      "name": "revoked and signed by another key",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": true,
+      "delegation": "0a4a0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0612402c86a950cebaae4ea6dd3ead499f43b9d374f4d5c8c6eb2110cfb5486b1ff1496059711dfdf3198860ad8cfc60f12947a4886ca3fa4f3542cf6746d5816e5b5a",
+      "result": {
+        "error": "signature"
+      }
     }
   ]
 }
