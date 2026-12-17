@@ -79,6 +79,9 @@ pub enum DelegationError {
     /// Delegacja już wygasła (`expired`).
     #[error("the delegation has expired")]
     Expired,
+    /// Tożsamość odwołała delegację tego klucza (`revoked`).
+    #[error("the identity has revoked the delegation of this key")]
+    Revoked,
 }
 
 /// Błąd podpisu delegacji.
@@ -86,31 +89,38 @@ pub enum DelegationError {
 #[error("the private key is not a secp256k1 key")]
 pub struct SignError;
 
-/// Sprawdza delegację: najpierw podpis nad bajtami treści, potem treść, na końcu czas `now`.
-/// Odwołań nie sprawdza: te zna łańcuch (zapytanie `Revocation`).
-pub fn verify(
+/// Sprawdza delegację razem z odwołaniami: najpierw podpis nad bajtami treści, potem treść,
+/// czas `now`, a na końcu `is_revoked(klucz z delegacji)`. Odwołania zna łańcuch (zapytanie
+/// `Revocation` o tożsamość wystawcy i ten klucz); bez ich stanu delegacji sprawdzić się nie da.
+pub fn verify_unrevoked(
     delegation: &[u8],
     issuer: &Issuer<'_>,
     now: &Timestamp,
+    is_revoked: impl FnOnce(&[u8]) -> bool,
 ) -> Result<Verified, DelegationError> {
     let delegation =
         Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
+
     verify_signature(issuer.key, &delegation.content, &delegation.signature)?;
 
     let content = DelegationContent::decode_from_slice(&delegation.content)
         .map_err(|_| DelegationError::Decode)?;
+
     if content.chain_id != issuer.chain_id {
         return Err(DelegationError::ChainId);
     }
+
     if content.identity != issuer.identity {
         return Err(DelegationError::Identity);
     }
+
     let kind = match content.kind.as_known() {
         Some(DelegationKind::DELEGATION_KIND_CLIENT) => DelegationKind::DELEGATION_KIND_CLIENT,
         Some(DelegationKind::DELEGATION_KIND_UNSPECIFIED) | None => {
             return Err(DelegationError::Kind);
         }
     };
+
     if !is_key(&content.key) {
         return Err(DelegationError::Key);
     }
@@ -121,17 +131,25 @@ pub fn verify(
     ) else {
         return Err(DelegationError::Window);
     };
+
     if !is_time(not_before) || !is_time(not_after) || instant(not_after) <= instant(not_before) {
         return Err(DelegationError::Window);
     }
+
     if instant(not_after) - instant(not_before) > i128::from(CLIENT_MAX_LIFETIME_SECONDS) * NANOS {
         return Err(DelegationError::Lifetime);
     }
+
     if instant(now) < instant(not_before) {
         return Err(DelegationError::NotYetValid);
     }
+
     if instant(now) >= instant(not_after) {
         return Err(DelegationError::Expired);
+    }
+
+    if is_revoked(&content.key) {
+        return Err(DelegationError::Revoked);
     }
 
     Ok(Verified {

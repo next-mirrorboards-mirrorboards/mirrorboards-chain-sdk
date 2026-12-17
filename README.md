@@ -27,7 +27,7 @@ i nie ma `--`. Nazwa najwyższego poziomu to jedna etykieta o długości co najm
 Instalacja to chain-id aura chaina, w której działa usługa (do czasu spisu instalacji): od 1
 do 50 znaków tej samej gramatyki co etykieta. Typ to pełna nazwa usługi proto
 `<wydawca>.<produkt>.v1.<Usługa>`, z wydawcą `xboards` albo `aura` (FW-76, FW-77), np.
-`xboards.echo.v1.Echo`. Wektory: `testdata/services/vectors.json`.
+`xboards.echo.v1.Echo`, najwyżej 128 znaków. Wektory: `testdata/services/vectors.json`.
 
 ## Delegacje
 
@@ -35,8 +35,9 @@ Tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88, FW-186). 
 niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 bajty r || s
 z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
 sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
-ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas. Odwołania zna łańcuch (zapytanie
-`Revocation`). Weryfikacja jest tylko w Rust (`delegation`); wektory
+ważności (klucz urządzenia `CLIENT` najwyżej 30 dni), czas i na końcu odwołanie. Odwołania zna
+łańcuch (zapytanie `Revocation`), więc `verify_unrevoked` nie da się wywołać bez ich stanu.
+Weryfikacja jest tylko w Rust (`delegation`); wektory
 `testdata/delegation/vectors.json` pisze `testdata/gen/delegation.py`:
 
 ```

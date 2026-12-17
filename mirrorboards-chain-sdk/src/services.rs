@@ -4,10 +4,13 @@
 //! znaków a-z, 0-9 i '-', zaczyna się literą, nie kończy się '-' i nie ma "--". Typ to pełna
 //! nazwa usługi proto `<wydawca>.<produkt>.v1.<Usługa>` (FW-76, FW-77): wydawca `xboards`
 //! albo `aura`, produkt z a-z i 0-9 zaczynający się literą, usługa z liter i cyfr zaczynająca
-//! się wielką literą. Wektory: `testdata/services/vectors.json`.
+//! się wielką literą; cały typ ma najwyżej 128 znaków. Wektory: `testdata/services/vectors.json`.
 
 /// Najdłuższa instalacja: najdłuższy chain-id CometBFT.
 pub const MAX_INSTALLATION_LENGTH: usize = 50;
+
+/// Najdłuższy typ usługi.
+pub const MAX_TYPE_LENGTH: usize = 128;
 
 /// Mówi, czy `s` jest instalacją.
 pub fn is_installation(s: &str) -> bool {
@@ -16,6 +19,9 @@ pub fn is_installation(s: &str) -> bool {
 
 /// Mówi, czy `s` jest typem usługi.
 pub fn is_type(s: &str) -> bool {
+    if s.len() > MAX_TYPE_LENGTH {
+        return false;
+    }
     let mut parts = s.split('.');
     let (Some(publisher), Some(product), Some(version), Some(service), None) = (
         parts.next(),

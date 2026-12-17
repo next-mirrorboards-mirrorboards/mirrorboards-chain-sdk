@@ -6,7 +6,7 @@
 // znaków a-z, 0-9 i '-', zaczyna się literą, nie kończy się '-' i nie ma "--". Typ to pełna
 // nazwa usługi proto `<wydawca>.<produkt>.v1.<Usługa>` (FW-76, FW-77): wydawca `xboards`
 // albo `aura`, produkt z a-z i 0-9 zaczynający się literą, usługa z liter i cyfr zaczynająca
-// się wielką literą.
+// się wielką literą; cały typ ma najwyżej 128 znaków.
 //
 // Pakiet importuje tylko bibliotekę standardową Go.
 package services
@@ -20,6 +20,9 @@ import (
 // MaxInstallationLength to najdłuższa instalacja: najdłuższy chain-id CometBFT.
 const MaxInstallationLength = 50
 
+// MaxTypeLength to najdłuższy typ usługi.
+const MaxTypeLength = 128
+
 // IsInstallation mówi, czy s jest instalacją.
 func IsInstallation(s string) bool {
 	return slug.Is(s, MaxInstallationLength)
@@ -27,6 +30,10 @@ func IsInstallation(s string) bool {
 
 // IsType mówi, czy s jest typem usługi.
 func IsType(s string) bool {
+	if len(s) > MaxTypeLength {
+		return false
+	}
+
 	parts := strings.Split(s, ".")
 	if len(parts) != 4 {
 		return false

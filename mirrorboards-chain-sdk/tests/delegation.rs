@@ -37,6 +37,7 @@ struct Signing {
 struct Case {
     name: String,
     now: Time,
+    revoked: bool,
     delegation: String,
     result: Outcome,
 }
@@ -94,6 +95,7 @@ fn error_name(error: DelegationError) -> &'static str {
         DelegationError::Lifetime => "lifetime",
         DelegationError::NotYetValid => "not_yet_valid",
         DelegationError::Expired => "expired",
+        DelegationError::Revoked => "revoked",
     }
 }
 
@@ -121,7 +123,16 @@ fn delegations_follow_the_vectors() {
 
     for case in &vectors.cases {
         let bytes = hex::decode(&case.delegation).unwrap();
-        let got = delegation::verify(&bytes, &issuer, &timestamp(&case.now));
+        let got = delegation::verify_unrevoked(&bytes, &issuer, &timestamp(&case.now), |key| {
+            assert_eq!(
+                key.len(),
+                33,
+                "{}: revocation asked for a key of {} bytes",
+                case.name,
+                key.len()
+            );
+            case.revoked
+        });
         match &case.result {
             Outcome::Accepted {
                 kind,
@@ -172,7 +183,7 @@ fn a_signed_delegation_verifies() {
 
     let signed = delegation::sign(&content, &private_key).unwrap();
     let now = content.not_before.as_option().unwrap().clone();
-    let verified = delegation::verify(&signed, &issuer, &now).unwrap();
+    let verified = delegation::verify_unrevoked(&signed, &issuer, &now, |_| false).unwrap();
     assert_eq!(verified.key, content.key);
 }
 
@@ -181,7 +192,6 @@ fn signing_refuses_a_key_that_is_not_secp256k1() {
     let content = DelegationContent::default();
     assert!(delegation::sign(&content, &[0u8; 32]).is_err());
     assert!(delegation::sign(&content, &[1u8; 31]).is_err());
-    let _ = content.encode_to_vec();
 }
 
 #[test]

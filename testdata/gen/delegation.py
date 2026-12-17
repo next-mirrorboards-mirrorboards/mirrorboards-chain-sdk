@@ -7,7 +7,8 @@ encoding, SHA-256 and secp256k1 from the Python standard library. Run from the r
     python3 -B testdata/gen/delegation.py --check   # fails when the file differs
 
 The signature covers SHA-256(domain || content), where content are the bytes of
-DelegationContent as sent (FW-69); a verifier checks it before it decodes the content.
+DelegationContent as sent (FW-69); a verifier checks it before it decodes the content, and
+checks the revocation of the delegated key last. A case says whether the chain has revoked it.
 """
 
 import json
@@ -32,6 +33,8 @@ NOW = 1_800_000_000
 
 
 def varint(value):
+    """The varint of an int; a negative one (an int32 such as nanos) as its 64-bit two's complement."""
+    value &= (1 << 64) - 1
     out = bytearray()
     while True:
         low = value & 0x7F
@@ -95,11 +98,12 @@ def time(seconds, nanos=0):
     return {"seconds": seconds, "nanos": nanos}
 
 
-def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0), signature=None):
+def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0), envelope_extra=b""):
     return {
         "name": name,
         "now": time(*now),
-        "delegation": delegation(content_bytes, signature or sign(content_bytes)).hex(),
+        "revoked": False,
+        "delegation": (delegation(content_bytes, sign(content_bytes)) + envelope_extra).hex(),
         "result": {
             "kind": KINDS[KIND_CLIENT],
             "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
@@ -109,8 +113,14 @@ def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0), signature
     }
 
 
-def refused(name, delegation_bytes, error, now=(NOW, 0)):
-    return {"name": name, "now": time(*now), "delegation": delegation_bytes.hex(), "result": {"error": error}}
+def refused(name, delegation_bytes, error, now=(NOW, 0), revoked=False):
+    return {
+        "name": name,
+        "now": time(*now),
+        "revoked": revoked,
+        "delegation": delegation_bytes.hex(),
+        "result": {"error": error},
+    }
 
 
 def signed(content_bytes, **kwargs):
@@ -133,12 +143,17 @@ def cases():
             content(extra=field_varint(15, 7)),
             *window,
         ),
+        # Podpis obejmuje tylko treść; nieznane pole koperty niczego nie zmienia.
+        accepted("unknown field in the envelope", good, *window, envelope_extra=field_varint(15, 7)),
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
         refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
         refused("signature without the domain", signed(good, domain=b""), "signature"),
         refused("high s", delegation(good, secp256k1.high_s(good_signature)), "signature"),
         refused("signature of 63 bytes", delegation(good, good_signature[:63]), "signature"),
         refused("no signature", delegation(good, b""), "signature"),
+        refused("signature of 65 bytes", delegation(good, good_signature + b"\x01"), "signature"),
+        # Podpis idzie przed treścią: zła treść ze złym podpisem to błąd podpisu.
+        refused("content and signature both wrong", delegation(b"\x0a\xff", good_signature), "signature"),
         refused("content changed after signing", delegation(good + field_varint(15, 7), good_signature), "signature"),
         refused("delegation is not protobuf", b"\xff\xff\xff", "decode"),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
@@ -148,11 +163,13 @@ def cases():
         refused("unknown kind", signed(content(kind=9)), "kind"),
         refused("key of 32 bytes", signed(content(key=secp256k1.public_key(DEVICE_PRIVATE)[:32])), "key"),
         refused("key not on the curve", signed(content(key=b"\x02" + b"\xff" * 32)), "key"),
+        refused("key with prefix 0x04 and 33 bytes", signed(content(key=b"\x04" + secp256k1.public_key(DEVICE_PRIVATE)[1:])), "key"),
         refused("no not_before", signed(content(not_before=None)), "window"),
         refused("no not_after", signed(content(not_after=None)), "window"),
         refused("not_after before not_before", signed(content(not_before=(NOW, 0), not_after=(NOW - 1, 0))), "window"),
         refused("not_after equal to not_before", signed(content(not_before=(NOW, 0), not_after=(NOW, 0))), "window"),
         refused("nanos out of range", signed(content(not_after=(NOW + DAY, 1_000_000_000))), "window"),
+        refused("negative nanos", signed(content(not_before=(NOW - DAY, -1))), "window"),
         refused(
             "lifetime of 30 days and one nanosecond",
             signed(content(not_before=(NOW, 0), not_after=(NOW + CLIENT_MAX_LIFETIME, 1))),
@@ -160,6 +177,9 @@ def cases():
         ),
         refused("before not_before", signed(good), "not_yet_valid", now=(NOW - DAY - 1, 999_999_999)),
         refused("at not_after", signed(good), "expired", now=(NOW + DAY, 0)),
+        refused("revoked", signed(good), "revoked", revoked=True),
+        # Odwołanie sprawdza się na końcu.
+        refused("revoked and expired", signed(good), "expired", now=(NOW + DAY, 0), revoked=True),
     ]
 
 

@@ -17,6 +17,8 @@
   ],
   "types": [
     { "input": "xboards.echo.v1.Echo", "valid": true },
+    { "input": "xboards.echo.v1.Eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": true },
+    { "input": "xboards.echo.v1.Eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false },
     { "input": "xboards.xnotariat.v1.Sekretariat", "valid": true },
     { "input": "aura.xs3.v1.Bucket", "valid": true },
     { "input": "xboards.echo2.v1.EchoV2", "valid": true },
