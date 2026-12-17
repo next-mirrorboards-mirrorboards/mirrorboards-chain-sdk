@@ -5,8 +5,12 @@ Reguły łańcucha Mirrorboards w jednym miejscu, dla Go i Rust, z jednym zestaw
 
 ## Układ
 
-- `go.mod`: moduł Go `github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk`.
-- `names/`: reguły nazw tożsamości w Go.
+- `go.mod`: moduł Go `github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk`, z tymi
+  samymi zamianami forka Cosmos SDK Akasha co węzeł (D1).
+- `proto/`: proto łańcucha, pakiety `mirrorboards.<moduł>.v1` (FW-75); część jednego grafu buf.
+- `mirrorboards/`: kod Go z proto (gocosmos, `buf.gen.yaml`) i kod obok niego: codec, błędy,
+  klucze.
+- `names/`, `services/`: reguły nazw tożsamości i wpisu usługi w Go.
 - `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami.
 - `testdata/`: wektory, czytane przez testy obu języków.
 
@@ -16,6 +20,23 @@ Etykieta ma od 1 do 32 znaków `a-z`, `0-9` i `-`, zaczyna się literą, nie ko�
 i nie ma `--`. Nazwa najwyższego poziomu to jedna etykieta o długości co najmniej 3, np.
 `mania`. Nazwa w przestrzeni tożsamości najwyższego poziomu to jej nazwa, `/` i etykieta, np.
 `mania/echo`; głębiej się nie zagnieżdża. Wektory: `testdata/names/vectors.json`.
+
+## Wpis usługi
+
+Instalacja to chain-id aura chaina, w której działa usługa (do czasu spisu instalacji): od 1
+do 50 znaków tej samej gramatyki co etykieta. Typ to pełna nazwa usługi proto
+`<wydawca>.<produkt>.v1.<Usługa>`, z wydawcą `xboards` albo `aura` (FW-76, FW-77), np.
+`xboards.echo.v1.Echo`. Wektory: `testdata/services/vectors.json`.
+
+## Kod Go z proto
+
+Z korzenia workspace'u:
+
+```
+toolkit/toolkit-proto/proto-toolchain/tool buf generate \
+  --template core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/buf.gen.yaml \
+  --path core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto/mirrorboards
+```
 
 ## Testy
 

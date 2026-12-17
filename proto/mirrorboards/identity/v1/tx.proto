@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+// Transakcje modułu tożsamości.
+package mirrorboards.identity.v1;
+
+import "amino/amino.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "mirrorboards/identity/v1/identity.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Msg zmienia tożsamości.
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  // CreateIdentity zakłada tożsamość najwyższego poziomu z kluczem podpisującego. Transakcja
+  // z samą tą wiadomością zakłada też konto podpisującego (D4).
+  rpc CreateIdentity(MsgCreateIdentityRequest) returns (MsgCreateIdentityResponse);
+  // CreateOwnedIdentity zakłada tożsamość w przestrzeni tożsamości najwyższego poziomu
+  // podpisującego, np. `mania/echo`.
+  rpc CreateOwnedIdentity(MsgCreateOwnedIdentityRequest) returns (MsgCreateOwnedIdentityResponse);
+  // SetService ustawia wpis usługi tożsamości w przestrzeni podpisującego (AF-Q158).
+  rpc SetService(MsgSetServiceRequest) returns (MsgSetServiceResponse);
+  // RevokeDelegation odwołuje delegację klucza przed jej końcem.
+  rpc RevokeDelegation(MsgRevokeDelegationRequest) returns (MsgRevokeDelegationResponse);
+}
+
+// Założenie tożsamości najwyższego poziomu.
+message MsgCreateIdentityRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgCreateIdentity";
+
+  // Adres podpisującego; jego klucz publiczny zostaje kluczem tożsamości.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Nazwa najwyższego poziomu, np. `mania`.
+  string name = 2;
+}
+
+// Założona tożsamość najwyższego poziomu.
+message MsgCreateIdentityResponse {
+  // Numer nowej tożsamości.
+  uint64 number = 1;
+}
+
+// Założenie tożsamości w przestrzeni tożsamości najwyższego poziomu.
+message MsgCreateOwnedIdentityRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgCreateOwnedIdentity";
+
+  // Adres klucza tożsamości najwyższego poziomu, w której przestrzeni powstaje tożsamość.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Etykieta nowej tożsamości, np. `echo` dla `mania/echo`.
+  string label = 2;
+  // Klucz nowej tożsamości: klucz publiczny secp256k1, 33 bajty w postaci skompresowanej.
+  bytes key = 3;
+}
+
+// Założona tożsamość w przestrzeni.
+message MsgCreateOwnedIdentityResponse {
+  // Numer nowej tożsamości.
+  uint64 number = 1;
+}
+
+// Ustawienie wpisu usługi.
+message MsgSetServiceRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgSetService";
+
+  // Adres klucza tożsamości najwyższego poziomu, w której przestrzeni leży usługa.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Pełna nazwa tożsamości usługi, np. `mania/echo`.
+  string name = 2;
+  // Nowy wpis usługi.
+  Service service = 3;
+}
+
+// Ustawiony wpis usługi.
+message MsgSetServiceResponse {}
+
+// Odwołanie delegacji.
+message MsgRevokeDelegationRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgRevokeDelegation";
+
+  // Adres klucza tożsamości, która wystawiła delegację, albo tożsamości najwyższego poziomu,
+  // w której przestrzeni ona leży.
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Pełna nazwa tożsamości, która wystawiła delegację.
+  string name = 2;
+  // Klucz z delegacji: klucz publiczny secp256k1, 33 bajty w postaci skompresowanej.
+  bytes key = 3;
+}
+
+// Odwołana delegacja.
+message MsgRevokeDelegationResponse {}

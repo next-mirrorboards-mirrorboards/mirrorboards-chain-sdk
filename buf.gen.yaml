@@ -1,0 +1,14 @@
+# Kod Go z proto łańcucha Mirrorboards (gocosmos, K3-6). Uruchamiany z korzenia workspace'u:
+#
+#   toolkit/toolkit-proto/proto-toolchain/tool buf generate \
+#     --template core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/buf.gen.yaml \
+#     --path core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto/mirrorboards
+version: v2
+plugins:
+  - local: [toolkit/toolkit-proto/proto-toolchain/tool, protoc-gen-gocosmos]
+    out: core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk
+    opt:
+      - plugins=grpc
+      - Mgoogle/protobuf/any.proto=github.com/cosmos/gogoproto/types/any
+      - Mgoogle/protobuf/timestamp.proto=github.com/cosmos/gogoproto/types
+      - paths=source_relative

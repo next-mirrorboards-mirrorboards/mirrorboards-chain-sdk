@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+// Stan genesis modułu tożsamości.
+package mirrorboards.identity.v1;
+
+import "mirrorboards/identity/v1/identity.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Stan modułu w genesis i w eksporcie.
+message GenesisState {
+  // Tożsamości, rosnąco po numerze.
+  repeated Identity identities = 1;
+  // Odwołane delegacje.
+  repeated Revocation revocations = 2;
+}

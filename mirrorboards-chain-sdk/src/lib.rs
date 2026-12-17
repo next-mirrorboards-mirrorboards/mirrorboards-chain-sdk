@@ -2,3 +2,6 @@
 //! repozytorium, a obie implementacje czytają wektory z `testdata/`.
 
 pub mod names;
+pub mod services;
+
+mod slug;

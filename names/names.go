@@ -9,7 +9,11 @@
 // Pakiet importuje tylko bibliotekę standardową Go.
 package names
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/internal/slug"
+)
 
 const (
 	// MaxLabelLength to najdłuższa etykieta.
@@ -38,28 +42,7 @@ func (n Name) String() string {
 
 // IsLabel mówi, czy s jest etykietą.
 func IsLabel(s string) bool {
-	if len(s) < 1 || len(s) > MaxLabelLength {
-		return false
-	}
-
-	if s[0] < 'a' || s[0] > 'z' || s[len(s)-1] == '-' {
-		return false
-	}
-
-	for i := 1; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
-		case c == '-':
-			if s[i-1] == '-' {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-
-	return true
+	return slug.Is(s, MaxLabelLength)
 }
 
 // IsTopLevel mówi, czy name jest nazwą najwyższego poziomu.

@@ -32,18 +32,7 @@ impl fmt::Display for Name<'_> {
 
 /// Mówi, czy `s` jest etykietą.
 pub fn is_label(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    let (Some(first), Some(last)) = (bytes.first(), bytes.last()) else {
-        return false;
-    };
-    if bytes.len() > MAX_LABEL_LENGTH || !first.is_ascii_lowercase() || *last == b'-' {
-        return false;
-    }
-    bytes.windows(2).all(|pair| match pair[1] {
-        b'a'..=b'z' | b'0'..=b'9' => true,
-        b'-' => pair[0] != b'-',
-        _ => false,
-    })
+    crate::slug::is(s, MAX_LABEL_LENGTH)
 }
 
 /// Mówi, czy `name` jest nazwą najwyższego poziomu.

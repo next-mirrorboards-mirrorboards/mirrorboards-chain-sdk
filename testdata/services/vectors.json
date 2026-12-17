@@ -1,0 +1,39 @@
+{
+  "installations": [
+    { "input": "aura-localnet", "valid": true },
+    { "input": "aura", "valid": true },
+    { "input": "a", "valid": true },
+    { "input": "aura-eu-1", "valid": true },
+    { "input": "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmn", "valid": true },
+    { "input": "", "valid": false },
+    { "input": "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmno", "valid": false },
+    { "input": "1aura", "valid": false },
+    { "input": "aura-", "valid": false },
+    { "input": "aura--localnet", "valid": false },
+    { "input": "Aura-localnet", "valid": false },
+    { "input": "aura_localnet", "valid": false },
+    { "input": "aura.localnet", "valid": false },
+    { "input": "aura localnet", "valid": false }
+  ],
+  "types": [
+    { "input": "xboards.echo.v1.Echo", "valid": true },
+    { "input": "xboards.xnotariat.v1.Sekretariat", "valid": true },
+    { "input": "aura.xs3.v1.Bucket", "valid": true },
+    { "input": "xboards.echo2.v1.EchoV2", "valid": true },
+    { "input": "", "valid": false },
+    { "input": "xboards.echo.v1", "valid": false },
+    { "input": "xboards.echo.v1.", "valid": false },
+    { "input": "xboards.echo.v2.Echo", "valid": false },
+    { "input": "xboards.echo.Echo", "valid": false },
+    { "input": "mirrorboards.identity.v1.Query", "valid": false },
+    { "input": "acme.echo.v1.Echo", "valid": false },
+    { "input": "xboards.Echo.v1.Echo", "valid": false },
+    { "input": "xboards.echo.v1.echo", "valid": false },
+    { "input": "xboards.echo_x.v1.Echo", "valid": false },
+    { "input": "xboards.1echo.v1.Echo", "valid": false },
+    { "input": "xboards.echo.v1.Echo.Say", "valid": false },
+    { "input": "xboards.echo.v1.Ec-ho", "valid": false },
+    { "input": "xboards..v1.Echo", "valid": false },
+    { "input": ".xboards.echo.v1.Echo", "valid": false }
+  ]
+}

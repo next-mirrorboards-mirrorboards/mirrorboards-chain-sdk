@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+// Delegacja: tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88). Delegacja
+// leży poza łańcuchem; łańcuch trzyma tylko odwołania. Sprawdza ją jedna implementacja,
+// w Rust, w SDK łańcucha (FW-186).
+package mirrorboards.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Rodzaj delegacji.
+enum DelegationKind {
+  // Brak rodzaju; delegacja z nim jest nieważna.
+  DELEGATION_KIND_UNSPECIFIED = 0;
+  // Klucz urządzenia, którym podpisuje `x`; trwa najwyżej 30 dni (FW-88).
+  DELEGATION_KIND_CLIENT = 1;
+}
+
+// Treść delegacji, podpisywana jako bajty.
+message DelegationContent {
+  // Chain-id łańcucha Mirrorboards, na którym leży tożsamość.
+  string chain_id = 1;
+  // Numer tożsamości, która deleguje.
+  uint64 identity = 2;
+  // Rodzaj delegacji.
+  DelegationKind kind = 3;
+  // Klucz, który dostaje delegację: klucz publiczny secp256k1, 33 bajty w postaci
+  // skompresowanej.
+  bytes key = 4;
+  // Początek ważności.
+  google.protobuf.Timestamp not_before = 5;
+  // Koniec ważności.
+  google.protobuf.Timestamp not_after = 6;
+}
+
+// Podpisana delegacja. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
+// sprawdza podpis, zanim zdekoduje treść.
+message Delegation {
+  // Zakodowane DelegationContent.
+  bytes content = 1;
+  // Podpis kluczem tożsamości: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
+  // z niskim s; domena to `mirrorboards/identity/delegation/v1`.
+  bytes signature = 2;
+}

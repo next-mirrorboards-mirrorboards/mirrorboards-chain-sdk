@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+// Zapytania modułu tożsamości.
+package mirrorboards.identity.v1;
+
+import "mirrorboards/identity/v1/identity.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Query czyta tożsamości.
+service Query {
+  // Identity zwraca tożsamość o numerze.
+  rpc Identity(QueryIdentityRequest) returns (QueryIdentityResponse);
+  // IdentityByName zwraca tożsamość o pełnej nazwie.
+  rpc IdentityByName(QueryIdentityByNameRequest) returns (QueryIdentityByNameResponse);
+  // Revocation mówi, czy delegacja klucza tożsamości jest odwołana.
+  rpc Revocation(QueryRevocationRequest) returns (QueryRevocationResponse);
+}
+
+// Prośba o tożsamość o numerze.
+message QueryIdentityRequest {
+  // Numer tożsamości.
+  uint64 number = 1;
+}
+
+// Tożsamość o numerze.
+message QueryIdentityResponse {
+  // Tożsamość.
+  Identity identity = 1;
+}
+
+// Prośba o tożsamość o nazwie.
+message QueryIdentityByNameRequest {
+  // Pełna nazwa, np. `mania/echo`.
+  string name = 1;
+}
+
+// Tożsamość o nazwie.
+message QueryIdentityByNameResponse {
+  // Tożsamość.
+  Identity identity = 1;
+}
+
+// Prośba o stan delegacji klucza.
+message QueryRevocationRequest {
+  // Numer tożsamości, która wystawiła delegację.
+  uint64 identity = 1;
+  // Klucz z delegacji: klucz publiczny secp256k1, 33 bajty w postaci skompresowanej.
+  bytes key = 2;
+}
+
+// Stan delegacji klucza.
+message QueryRevocationResponse {
+  // Delegacja jest odwołana.
+  bool revoked = 1;
+}

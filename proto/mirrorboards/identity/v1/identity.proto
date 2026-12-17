@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+// Tożsamości łańcucha Mirrorboards (FW-101, FW-102, AF-Q172): ludzi, firm, xboardów i agentów.
+// Tożsamości nie mają rodzajów. Każda tożsamość najwyższego poziomu (np. `mania`) ma swoją
+// przestrzeń nazw i zakłada w niej tożsamości (np. `mania/echo`); głębiej się nie zagnieżdża.
+package mirrorboards.identity.v1;
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Tożsamość.
+message Identity {
+  // Stały numer tożsamości, nadawany kolejno od 1.
+  uint64 number = 1;
+  // Pełna nazwa, np. `mania` albo `mania/echo`; reguły nazw leżą w SDK (names).
+  string name = 2;
+  // Numer tożsamości najwyższego poziomu, w której przestrzeni leży ta tożsamość; 0 dla
+  // tożsamości najwyższego poziomu.
+  uint64 owner = 3;
+  // Klucz tożsamości: klucz publiczny secp256k1, 33 bajty w postaci skompresowanej. Nim
+  // tożsamość podpisuje delegacje (FW-88).
+  bytes key = 4;
+  // Wpis usługi; pusty, gdy tożsamość nie jest usługą (AF-Q158).
+  Service service = 5;
+}
+
+// Wpis usługi: gdzie działa usługa tożsamości i jakiego jest typu (AF-Q158). Ustawia go
+// tożsamość najwyższego poziomu, w której przestrzeni leży usługa.
+message Service {
+  // Postać wpisu; widoczność wynika z wariantu (FW-16).
+  oneof entry {
+    // Wpis jawny, widoczny dla wszystkich.
+    PublicService public = 1;
+    // Wpis zapieczętowany dla wybranych tożsamości (FW-208); od przekroju 2, do tego czasu
+    // łańcuch go odrzuca.
+    SealedService sealed = 2;
+  }
+}
+
+// Jawny wpis usługi.
+message PublicService {
+  // Instalacja Aury, w której działa usługa: chain-id jej aura chaina, do czasu spisu
+  // instalacji (FW-13).
+  string installation = 1;
+  // Typ usługi: pełna nazwa usługi proto, np. `xboards.echo.v1.Echo` (FW-77).
+  string type = 2;
+}
+
+// Zapieczętowany wpis usługi: instalację i typ widzą tylko wybrane tożsamości.
+message SealedService {
+  // Numery tożsamości, które mogą otworzyć wpis.
+  repeated uint64 readers = 1;
+  // Koperta z jawnym nagłówkiem (FW-208), w środku PublicService.
+  bytes envelope = 2;
+}
+
+// Odwołana delegacja: klucz, któremu tożsamość cofnęła delegację przed jej końcem.
+message Revocation {
+  // Numer tożsamości, która wystawiła delegację.
+  uint64 identity = 1;
+  // Klucz z delegacji: klucz publiczny secp256k1, 33 bajty w postaci skompresowanej.
+  bytes key = 2;
+}
