@@ -11,10 +11,15 @@ A client sends the call signature and the delegation as standard base64 with pad
 headers Aura-Signature and Aura-Delegation. The signature covers SHA-256(domain || content),
 where content are the bytes of CallContent as sent (FW-69); a verifier checks it with the
 delegated key before it decodes the content and refuses unknown fields in the envelope. Then it
-compares the content with the request it sees: the chain, the method and the SHA-256 of the
-body; it checks the form of the target, the nonce and the time, which lies at most WINDOW
-seconds away from the verifier's clock. The target and the nonce go back to the verifier: it
-checks the target against the chain and remembers the nonce until the time plus the window.
+compares the content with the request it sees: the chain, the target (the service behind the
+verifier), the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks
+the length of the body hash and of the nonce and the time, which lies at most WINDOW seconds
+away from the verifier's clock (inclusive). The SHA-256 of the body is compared last, after the
+body is read. The nonce goes back to the verifier: it remembers it until the time plus the window.
+
+A verifier may screen a call before it asks the chain for the key: the same checks on the
+content, without the signature and the body. "screen" in a case is the outcome of that step;
+a refusal there is final, an "ok" says nothing about the signature.
 """
 
 import base64
@@ -33,6 +38,8 @@ NONCE_LENGTH = 16
 TARGET = "mania/echo"
 METHOD = "/xboards.echo.v1.Echo/Say"
 BODY = b'{"text":"dzie\xc5\x84 dobry"}'
+# The bytes sent in Aura-Delegation; the call signature only hashes them.
+DELEGATION = bytes.fromhex("0a03616263120464656c65")
 NONCE = bytes(range(1, NONCE_LENGTH + 1))
 NOW = 1_800_000_000
 
@@ -45,20 +52,23 @@ def content(
     chain_id=CHAIN_ID,
     target=TARGET,
     method=METHOD,
+    delegation_sha256=None,
     body_sha256=None,
     at=(NOW, 0),
     nonce=NONCE,
     extra=b"",
 ):
     """The bytes of CallContent; None leaves the time out."""
+    delegation_sha256 = hashlib.sha256(DELEGATION).digest() if delegation_sha256 is None else delegation_sha256
     body_sha256 = hashlib.sha256(BODY).digest() if body_sha256 is None else body_sha256
     return (
         field_bytes(1, chain_id.encode())
         + field_bytes(2, target.encode())
         + field_bytes(3, method.encode())
-        + field_bytes(4, body_sha256)
-        + field_message(5, None if at is None else timestamp(*at))
-        + field_bytes(6, nonce)
+        + field_bytes(4, delegation_sha256)
+        + field_bytes(5, body_sha256)
+        + field_message(6, None if at is None else timestamp(*at))
+        + field_bytes(7, nonce)
         + extra
     )
 
@@ -79,22 +89,25 @@ def header(signature_bytes):
     return base64.b64encode(signature_bytes).decode()
 
 
-def accepted(name, content_bytes, now=(NOW, 0), body=BODY, target=TARGET, nonce=NONCE, at=(NOW, 0)):
+def accepted(name, content_bytes, now=(NOW, 0), body=BODY, nonce=NONCE, at=(NOW, 0)):
     return {
         "name": name,
         "now": time(*now),
         "body": body.hex(),
         "signature": signed(content_bytes).hex(),
-        "result": {"target": target, "nonce": nonce.hex(), "time": time(*at), "expires": time(at[0] + WINDOW, at[1])},
+        "screen": "ok",
+        "result": {"nonce": nonce.hex(), "time": time(*at), "expires": time(at[0] + WINDOW, at[1])},
     }
 
 
-def refused(name, signature_bytes, error, now=(NOW, 0), body=BODY):
+def refused(name, signature_bytes, error, screen=None, now=(NOW, 0), body=BODY):
+    """A refused call; screen is the outcome of screening: the same error unless given."""
     return {
         "name": name,
         "now": time(*now),
         "body": body.hex(),
         "signature": signature_bytes.hex(),
+        "screen": error if screen is None else screen,
         "result": {"error": error},
     }
 
@@ -107,7 +120,6 @@ def cases():
     return [
         accepted("valid", good),
         accepted("an empty body", empty, body=b""),
-        accepted("a top-level target", content(target="mania"), target="mania"),
         accepted("signed a window before now", good, now=(NOW + WINDOW, 0)),
         accepted("signed a window after now", good, now=(NOW - WINDOW, 0)),
         accepted("unknown field in the content", content(extra=field_varint(15, 7))),
@@ -117,26 +129,30 @@ def cases():
             at=(NOW, 500),
         ),
 
-        refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
-        refused("signature over the delegation domain", signed(good, domain=b"mirrorboards/identity/delegation/v1"), "signature"),
-        refused("signature without the domain", signed(good, domain=b""), "signature"),
-        refused("high s", envelope(good, secp256k1.high_s(good_signature)), "signature"),
-        refused("signature of 63 bytes", envelope(good, good_signature[:63]), "signature"),
-        refused("no signature", envelope(good, b""), "signature"),
-        refused("content changed after signing", envelope(good + field_varint(15, 7), good_signature), "signature"),
-        # Podpis idzie przed treścią: zła treść ze złym podpisem to błąd podpisu.
-        refused("content and signature both wrong", envelope(b"\x0a\xff", good_signature), "signature"),
+        # Screening does not check the signature: a good content passes it.
+        refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature", screen="ok"),
+        refused("signature over the delegation domain", signed(good, domain=b"mirrorboards/identity/delegation/v1"), "signature", screen="ok"),
+        refused("signature without the domain", signed(good, domain=b""), "signature", screen="ok"),
+        refused("high s", envelope(good, secp256k1.high_s(good_signature)), "signature", screen="ok"),
+        refused("signature of 63 bytes", envelope(good, good_signature[:63]), "signature", screen="ok"),
+        refused("no signature", envelope(good, b""), "signature", screen="ok"),
+        refused("content changed after signing", envelope(good + field_varint(15, 7), good_signature), "signature", screen="ok"),
+        # The signature goes before the content: a bad content with a bad signature is a
+        # signature error, but screening, which only reads the content, sees the content.
+        refused("content and signature both wrong", envelope(b"\x0a\xff", good_signature), "signature", screen="decode"),
         refused("envelope is not protobuf", b"\xff\xff\xff", "decode"),
-        refused("no envelope", b"", "signature"),
-        # Koperta jest ścisła: nieznane pole to błąd, choć podpis treści jest dobry.
+        refused("no envelope", b"", "signature", screen="chain_id"),
+        # The envelope is strict: an unknown field is an error, though the content's signature
+        # is good.
         refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),
-        refused("target that is not a name", signed(content(target="Mania/Echo")), "target"),
-        refused("target nested deeper", signed(content(target="mania/echo/say")), "target"),
+        refused("another service", signed(content(target="acme/echo")), "target"),
+        refused("the namespace of the service", signed(content(target="mania")), "target"),
         refused("other method", signed(content(method="/xboards.echo.v1.Echo/Watch")), "method"),
-        refused("other body", signed(good), "body", body=b'{"text":"dobranoc"}'),
+        refused("other delegation", signed(content(delegation_sha256=hashlib.sha256(b"other").digest())), "delegation"),
+        refused("delegation hash of 31 bytes", signed(content(delegation_sha256=hashlib.sha256(DELEGATION).digest()[:31])), "delegation"),
         refused("body hash of 31 bytes", signed(content(body_sha256=hashlib.sha256(BODY).digest()[:31])), "body"),
         refused("no nonce", signed(content(nonce=b"")), "nonce"),
         refused("nonce of 15 bytes", signed(content(nonce=NONCE[:15])), "nonce"),
@@ -146,6 +162,8 @@ def cases():
         refused("negative nanos", signed(content(at=(NOW, -1))), "time"),
         refused("signed more than a window before now", signed(good), "time", now=(NOW + WINDOW, 1)),
         refused("signed more than a window after now", signed(good), "time", now=(NOW - WINDOW - 1, 999_999_999)),
+        # The body is compared last, after the body is read: screening cannot see it.
+        refused("other body", signed(good), "body", screen="ok", body=b'{"text":"dobranoc"}'),
     ]
 
 
@@ -175,7 +193,9 @@ def vectors():
     return {
         "domain": DOMAIN.decode(),
         "chain_id": CHAIN_ID,
+        "target": TARGET,
         "method": METHOD,
+        "delegation": DELEGATION.hex(),
         "window_seconds": WINDOW,
         "nonce_length": NONCE_LENGTH,
         "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),

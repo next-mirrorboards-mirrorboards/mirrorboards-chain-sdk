@@ -59,16 +59,20 @@ potrzebuje go tylko po to, żeby wiedzieć, o którą tożsamość zapytać ła�
 Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).
 `CallSignature` niesie bajty `CallContent` i podpis: secp256k1, 64 bajty r || s z niskim s, nad
 SHA-256(`mirrorboards/identity/call/v1` || bajty treści). Treść to chain-id Mirrorboards, cel
-(pełna nazwa tożsamości usługi, np. `mania/echo`), ścieżka metody, SHA-256 ciała żądania HTTP,
-czas i 16 losowych bajtów nonce. Chain-id i cel sprawiają, że podpis nie przechodzi do innej
-sieci ani do innej usługi tego samego typu.
+(pełna nazwa tożsamości usługi, np. `mania/echo`), ścieżka metody, SHA-256 bajtów delegacji
+z `Aura-Delegation`, SHA-256 ciała żądania HTTP, czas i 16 losowych bajtów nonce. Chain-id i cel
+sprawiają, że podpis nie przechodzi do innej sieci ani do innej usługi, także tego samego typu;
+skrót delegacji, że nie przechodzi z inną delegacją tego samego klucza (FW-115).
 
 Klient wysyła podpis w nagłówku `Aura-Signature`, a delegację w `Aura-Delegation`, oba jako
 standardowy base64 z dopełnieniem w postaci kanonicznej (`encode_header`, `decode_header`).
 Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowaniem treści, potem
-łańcuch, postać celu, metodę i skrót ciała względem żądania, które widzi, długość nonce i czas:
-najwyżej 60 s od zegara strażnika w obie strony. Koperta nie może mieć nieznanych pól. Cel
-i nonce wracają do strażnika: cel sprawdza on na łańcuchu, a nonce pamięta do końca okna
+łańcuch, cel (usługa za strażnikiem), metodę i skrót delegacji względem żądania, które widzi,
+długość skrótu ciała i nonce i czas: najwyżej 60 s od zegara strażnika w obie strony, włącznie.
+Koperta nie może mieć nieznanych pól. Skrót ciała porównuje `VerifiedCall::check_body` na
+końcu, gdy strażnik przeczyta ciało. `call::screen` robi te same sprawdzenia treści bez podpisu
+i bez ciała: strażnik odrzuca nim wywołanie, zanim zapyta łańcuch o klucz. Nonce wraca do
+strażnika, który pamięta go do końca okna
 (`VerifiedCall::expires`). Weryfikacja jest tylko w Rust (`call`); wektory
 `testdata/call/vectors.json` pisze `testdata/gen/call.py`:
 

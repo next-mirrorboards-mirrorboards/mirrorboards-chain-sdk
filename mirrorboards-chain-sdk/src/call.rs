@@ -5,10 +5,15 @@
 //!
 //! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `CallContent` tak, jak
 //! przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Potem porównuje treść
-//! z żądaniem, które widzi strażnik (łańcuch, metoda, skrót ciała), i sprawdza postać celu,
-//! nonce i czas. Cel i nonce wracają do strażnika: cel sprawdza on na łańcuchu, a nonce pamięta
-//! do [`VerifiedCall::expires`]. Wektory: `testdata/call/vectors.json` z niezależnego
-//! generatora `testdata/gen/call.py`.
+//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, metoda, skrót
+//! delegacji), i sprawdza długość skrótu ciała, nonce i czas. Skrót ciała porównuje
+//! [`VerifiedCall::check_body`] na końcu, gdy strażnik przeczyta ciało. Nonce wraca do
+//! strażnika, który pamięta go do [`VerifiedCall::expires`].
+//!
+//! [`screen`] robi te same sprawdzenia treści bez podpisu i bez ciała: strażnik odrzuca nim
+//! wywołanie, zanim zapyta łańcuch o klucz i zanim przeczyta ciało. Jego „tak” nic nie mówi
+//! o podpisie. Wektory: `testdata/call/vectors.json` z niezależnego generatora
+//! `testdata/gen/call.py`.
 
 use base64::Engine;
 use base64::engine::DecodePaddingMode;
@@ -20,7 +25,6 @@ use k256::ecdsa::{Signature, SigningKey};
 use sha2::{Digest, Sha256};
 
 use crate::delegation::{NANOS, SignError, instant, is_time, parse_key};
-use crate::names;
 use crate::proto::mirrorboards::identity::v1::{CallContent, CallSignature};
 
 /// Domena podpisu wywołania.
@@ -43,29 +47,36 @@ const HEADER: GeneralPurpose = GeneralPurpose::new(
         .with_decode_allow_trailing_bits(false),
 );
 
-/// Żądanie tak, jak widzi je strażnik.
+/// Żądanie tak, jak widzi je strażnik, bez ciała.
 #[derive(Debug, Clone, Copy)]
 pub struct Request<'a> {
     /// Chain-id łańcucha Mirrorboards strażnika.
     pub chain_id: &'a str,
+    /// Pełna nazwa tożsamości usługi za strażnikiem, np. `mania/echo`.
+    pub target: &'a str,
     /// Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
     pub method: &'a str,
-    /// Ciało żądania HTTP tak, jak przyszło.
-    pub body: &'a [u8],
+    /// Bajty delegacji z nagłówka `Aura-Delegation`.
+    pub delegation: &'a [u8],
 }
 
-/// Wywołanie z dobrym podpisem klucza z delegacji, zgodne z żądaniem, w oknie czasu.
+/// Wywołanie z dobrym podpisem klucza z delegacji, zgodne z żądaniem, w oknie czasu. Ciało
+/// sprawdza jeszcze [`VerifiedCall::check_body`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerifiedCall {
-    target: String,
+    body_sha256: [u8; 32],
     nonce: [u8; NONCE_LENGTH],
     time: Timestamp,
 }
 
 impl VerifiedCall {
-    /// Pełna nazwa tożsamości usługi, którą woła klient; strażnik sprawdza ją na łańcuchu.
-    pub fn target(&self) -> &str {
-        &self.target
+    /// Sprawdza, że podpis obejmuje ciało `body` tak, jak przyszło.
+    pub fn check_body(&self, body: &[u8]) -> Result<(), CallError> {
+        if Sha256::digest(body)[..] == self.body_sha256[..] {
+            Ok(())
+        } else {
+            Err(CallError::Body)
+        }
     }
 
     /// Nonce, który strażnik pamięta do [`VerifiedCall::expires`].
@@ -102,12 +113,15 @@ pub enum CallError {
     /// Podpis należy do innego łańcucha (`chain_id`).
     #[error("the call is signed for another chain")]
     ChainId,
-    /// Cel nie jest pełną nazwą tożsamości (`target`).
-    #[error("the call target is not an identity name")]
+    /// Podpis jest dla innej usługi (`target`).
+    #[error("the call is signed for another service")]
     Target,
     /// Podpis jest dla innej metody (`method`).
     #[error("the call is signed for another method")]
     Method,
+    /// Podpis jest dla innej delegacji albo skrót delegacji nie ma 32 bajtów (`delegation`).
+    #[error("the call is signed with another delegation")]
+    Delegation,
     /// Podpis jest dla innego ciała albo skrót ciała nie ma 32 bajtów (`body`).
     #[error("the call is signed for another body")]
     Body,
@@ -139,11 +153,13 @@ pub fn decode_header(value: &str) -> Result<Vec<u8>, HeaderError> {
     HEADER.decode(value).map_err(|_| HeaderError)
 }
 
-/// Treść podpisu wywołania z ciałem `body` (do skrótu), czasem `time` i nonce `nonce`.
+/// Treść podpisu wywołania z bajtami delegacji `delegation` i ciałem `body` (do skrótów),
+/// czasem `time` i nonce `nonce`.
 pub fn content(
     chain_id: &str,
     target: &str,
     method: &str,
+    delegation: &[u8],
     body: &[u8],
     time: &Timestamp,
     nonce: &[u8; NONCE_LENGTH],
@@ -152,6 +168,7 @@ pub fn content(
         chain_id: chain_id.to_owned(),
         target: target.to_owned(),
         method: method.to_owned(),
+        delegation_sha256: Sha256::digest(delegation).to_vec(),
         body_sha256: Sha256::digest(body).to_vec(),
         time: time.clone().into(),
         nonce: nonce.to_vec(),
@@ -177,29 +194,52 @@ pub fn sign(content: &CallContent, private_key: &[u8]) -> Result<Vec<u8>, SignEr
     Ok(call.encode_to_vec())
 }
 
+/// Sprawdza treść podpisu wywołania `signature` względem żądania `request` w chwili `now`, bez
+/// podpisu i bez ciała. Odmowa jest ostateczna; „tak” nic nie mówi o podpisie, więc wywołanie
+/// i tak przechodzi potem [`verify`].
+pub fn screen(signature: &[u8], request: &Request<'_>, now: &Timestamp) -> Result<(), CallError> {
+    let call = envelope(signature)?;
+    check_content(&call.content, request, now).map(|_| ())
+}
+
 /// Sprawdza podpis wywołania `signature` (bajty `CallSignature`) kluczem `key` z delegacji,
-/// względem żądania `request`, w chwili `now`.
+/// względem żądania `request`, w chwili `now`. Ciało sprawdza potem
+/// [`VerifiedCall::check_body`].
 pub fn verify(
     signature: &[u8],
     key: &[u8],
     request: &Request<'_>,
     now: &Timestamp,
 ) -> Result<VerifiedCall, CallError> {
+    let call = envelope(signature)?;
+    verify_signature(key, &call.content, &call.signature)?;
+    check_content(&call.content, request, now)
+}
+
+/// Koperta podpisu: ścisła, bez nieznanych pól.
+fn envelope(signature: &[u8]) -> Result<CallSignature, CallError> {
     let call = CallSignature::decode_from_slice(signature).map_err(|_| CallError::Decode)?;
 
     if !call.__buffa_unknown_fields.is_empty() {
         return Err(CallError::Decode);
     }
 
-    verify_signature(key, &call.content, &call.signature)?;
+    Ok(call)
+}
 
-    let content = CallContent::decode_from_slice(&call.content).map_err(|_| CallError::Decode)?;
+/// Treść wywołania zgodna z żądaniem, w oknie czasu wokół `now` (włącznie z krańcami).
+fn check_content(
+    content: &[u8],
+    request: &Request<'_>,
+    now: &Timestamp,
+) -> Result<VerifiedCall, CallError> {
+    let content = CallContent::decode_from_slice(content).map_err(|_| CallError::Decode)?;
 
     if content.chain_id != request.chain_id {
         return Err(CallError::ChainId);
     }
 
-    if names::split(&content.target).is_none() {
+    if content.target != request.target {
         return Err(CallError::Target);
     }
 
@@ -207,9 +247,15 @@ pub fn verify(
         return Err(CallError::Method);
     }
 
-    if content.body_sha256[..] != Sha256::digest(request.body)[..] {
-        return Err(CallError::Body);
+    if content.delegation_sha256[..] != Sha256::digest(request.delegation)[..] {
+        return Err(CallError::Delegation);
     }
+
+    let body_sha256: [u8; 32] = content
+        .body_sha256
+        .as_slice()
+        .try_into()
+        .map_err(|_| CallError::Body)?;
 
     let nonce: [u8; NONCE_LENGTH] = content
         .nonce
@@ -227,7 +273,7 @@ pub fn verify(
     }
 
     Ok(VerifiedCall {
-        target: content.target.clone(),
+        body_sha256,
         nonce,
         time: time.clone(),
     })

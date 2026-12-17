@@ -10,22 +10,26 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
 
-// Treść podpisu wywołania, podpisywana jako bajty.
+// Treść podpisu wywołania, podpisywana jako bajty. Pola idą w kolejności, w jakiej sprawdza je
+// strażnik.
 message CallContent {
   // Chain-id łańcucha Mirrorboards, na którym leży tożsamość dzwoniącego i cel: podpis nie
   // przechodzi do innej sieci.
   string chain_id = 1;
   // Pełna nazwa tożsamości usługi, którą woła klient, np. `mania/echo`: podpis nie przechodzi
-  // do innej usługi tego samego typu.
+  // do innej usługi, także tego samego typu w tej samej instalacji.
   string target = 2;
   // Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
   string method = 3;
+  // SHA-256 bajtów delegacji wysłanej w nagłówku `Aura-Delegation`: 32 bajty. Podpis nie
+  // przechodzi z inną delegacją tego samego klucza, np. innej tożsamości (FW-115).
+  bytes delegation_sha256 = 4;
   // SHA-256 ciała żądania HTTP tak, jak idzie przez sieć: 32 bajty.
-  bytes body_sha256 = 4;
+  bytes body_sha256 = 5;
   // Czas podpisu; strażnik przyjmuje go w oknie wokół swojego zegara.
-  google.protobuf.Timestamp time = 5;
+  google.protobuf.Timestamp time = 6;
   // Losowe bajty, które strażnik pamięta do końca okna: 16 bajtów.
-  bytes nonce = 6;
+  bytes nonce = 7;
 }
 
 // Podpisane wywołanie. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
