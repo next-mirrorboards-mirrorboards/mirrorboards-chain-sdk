@@ -1,13 +1,14 @@
 //! Rozmowa z węzłem przez gRPC Cosmos SDK: klienci connectrpc nad dowolnym transportem
-//! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta i tożsamości, wysłanie
-//! transakcji i sprawdzenie, czy weszła do bloku. Czekanie między sprawdzeniami należy do
-//! wołającego, bo zegar zależy od środowiska.
+//! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta, tożsamości i odwołań
+//! delegacji, wysłanie transakcji i sprawdzenie, czy weszła do bloku. Czekanie między
+//! sprawdzeniami należy do wołającego, bo zegar zależy od środowiska.
 
 use buffa::Message;
 use buffa_types::google::protobuf::Any;
 use connectrpc::client::{ClientConfig, ClientTransport};
 use connectrpc::{ConnectError, ErrorCode};
 
+use crate::delegation::Revocation;
 use crate::proto::cosmos::auth::v1beta1::{
     BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
 };
@@ -16,7 +17,7 @@ use crate::proto::cosmos::tx::v1beta1::{
     BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient,
 };
 use crate::proto::mirrorboards::identity::v1::{
-    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest,
+    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryRevocationRequest,
 };
 
 /// Klient węzła łańcucha Mirrorboards.
@@ -126,6 +127,23 @@ where
             Err(error) if error.code == ErrorCode::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Stan delegacji klucza `key` wystawionej przez tożsamość o numerze `identity`: drugi etap
+    /// sprawdzania delegacji ([`crate::delegation::VerifiedDelegation::unrevoked`]).
+    pub async fn revocation(&self, identity: u64, key: &[u8]) -> Result<Revocation, ChainError> {
+        let request = QueryRevocationRequest {
+            identity,
+            key: key.to_vec(),
+            ..Default::default()
+        };
+        let response = self.identity.revocation(request).await?.into_owned();
+
+        Ok(if response.revoked {
+            Revocation::Revoked
+        } else {
+            Revocation::NotRevoked
+        })
     }
 
     /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
