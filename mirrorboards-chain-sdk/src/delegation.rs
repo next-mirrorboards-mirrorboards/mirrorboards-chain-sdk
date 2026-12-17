@@ -5,17 +5,11 @@
 //! jak przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Wektory:
 //! `testdata/delegation/vectors.json` z niezależnego generatora `testdata/gen/delegation.py`.
 
-/// Typy z `mirrorboards/identity/v1/delegation.proto`.
-pub mod proto {
-    connectrpc::include_generated!();
-    pub use mirrorboards::identity::v1::*;
-}
-
+use crate::proto::mirrorboards::identity::v1::{Delegation, DelegationContent, DelegationKind};
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use k256::ecdsa::signature::{Signer, Verifier};
 use k256::ecdsa::{Signature, SigningKey, VerifyingKey};
-use proto::{Delegation, DelegationContent, DelegationKind};
 
 /// Domena podpisu delegacji.
 pub const DOMAIN: &[u8] = b"mirrorboards/identity/delegation/v1";

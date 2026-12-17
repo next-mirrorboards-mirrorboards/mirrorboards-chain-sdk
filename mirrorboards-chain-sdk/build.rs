@@ -1,3 +1,27 @@
 fn main() {
-    korea_build::compile(&["mirrorboards/identity/v1/delegation.proto"]);
+    korea_build::compile(&[
+        "mirrorboards/identity/v1/delegation.proto",
+        "mirrorboards/identity/v1/identity.proto",
+        "mirrorboards/identity/v1/query.proto",
+        "mirrorboards/identity/v1/tx.proto",
+        "cosmos/auth/v1beta1/auth.proto",
+        "cosmos/auth/v1beta1/query.proto",
+        "cosmos/base/abci/v1beta1/abci.proto",
+        "cosmos/base/query/v1beta1/pagination.proto",
+        "cosmos/base/v1beta1/coin.proto",
+        "cosmos/crypto/multisig/v1beta1/multisig.proto",
+        "cosmos/crypto/secp256k1/keys.proto",
+        "cosmos/tx/signing/v1beta1/signing.proto",
+        "cosmos/tx/v1beta1/service.proto",
+        "cosmos/tx/v1beta1/tx.proto",
+        "tendermint/abci/types.proto",
+        "tendermint/crypto/keys.proto",
+        "tendermint/crypto/proof.proto",
+        "tendermint/types/block.proto",
+        "tendermint/types/evidence.proto",
+        "tendermint/types/params.proto",
+        "tendermint/types/types.proto",
+        "tendermint/types/validator.proto",
+        "tendermint/version/types.proto",
+    ]);
 }

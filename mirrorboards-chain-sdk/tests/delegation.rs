@@ -3,8 +3,10 @@
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use mirrorboards_chain_sdk::delegation::{
-    self, AuthorizedDelegation, DelegationError, Issuer, Revocation, proto::DelegationContent,
-    proto::DelegationKind,
+    self, AuthorizedDelegation, DelegationError, Issuer, Revocation,
+};
+use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
+    DelegationContent, DelegationKind,
 };
 use serde::Deserialize;
 

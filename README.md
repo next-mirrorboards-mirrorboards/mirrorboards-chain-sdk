@@ -11,7 +11,9 @@ Reguły łańcucha Mirrorboards w jednym miejscu, dla Go i Rust, z jednym zestaw
 - `mirrorboards/`: kod Go z proto (gocosmos, `buf.gen.yaml`) i kod obok niego: codec, błędy,
   klucze.
 - `names/`, `services/`: reguły nazw tożsamości i wpisu usługi w Go.
-- `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami i z weryfikacją delegacji.
+- `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami, z weryfikacją delegacji,
+  transakcjami i klientem węzła; typy proto łańcucha i Cosmos SDK generuje z grafu buf
+  (`build.rs`, FW-225).
 - `testdata/`: wektory, czytane przez testy obu języków; `testdata/gen/` to niezależne
   generatory wektorów (Python, sama biblioteka standardowa).
 
@@ -55,6 +57,22 @@ limit `IdentityGasLimit` (200 000), bez symulacji. Transakcja, która zakłada k
 musi mieć w chwili zakładania konta jeszcze `CreateAccountGas` (100 000) gazu; zużywa w całości
 mniej, więc limit z symulacji dałby odmowę. Stałe: Go `identityv1`, Rust `gas`; wartości
 w `testdata/gas/vectors.json`.
+
+## Adresy i transakcje
+
+Adres konta to bech32 z przedrostkiem `mirrorboards` nad RIPEMD-160(SHA-256(klucz)) skompresowanego
+klucza secp256k1 (`address`). Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
+w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu; podpis to ECDSA secp256k1 nad
+SHA-256 bajtów `SignDoc`, 64 bajty r || s z niskim s. Wektory `testdata/tx/vectors.json` buduje
+i podpisuje Cosmos SDK w Go (`x/auth/tx`), a Rust musi dać te same bajty:
+
+```
+go test -run TestTxVectors ./mirrorboards/identity/v1 -update   # zapisuje wektory
+```
+
+`chain` rozmawia z węzłem przez gRPC Cosmos SDK klientami connectrpc nad dowolnym transportem:
+konto, tożsamość po nazwie, wysłanie transakcji (`BROADCAST_MODE_SYNC`) i sprawdzenie, czy
+weszła do bloku. Czekanie między sprawdzeniami należy do wołającego.
 
 ## Kod Go z proto
 

@@ -1,0 +1,193 @@
+//! Rozmowa z węzłem przez gRPC Cosmos SDK: klienci connectrpc nad dowolnym transportem
+//! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta i tożsamości, wysłanie
+//! transakcji i sprawdzenie, czy weszła do bloku. Czekanie między sprawdzeniami należy do
+//! wołającego, bo zegar zależy od środowiska.
+
+use buffa::Message;
+use buffa_types::google::protobuf::Any;
+use connectrpc::client::{ClientConfig, ClientTransport};
+use connectrpc::{ConnectError, ErrorCode};
+
+use crate::proto::cosmos::auth::v1beta1::{
+    BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
+};
+use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
+use crate::proto::cosmos::tx::v1beta1::{
+    BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient,
+};
+use crate::proto::mirrorboards::identity::v1::{
+    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest,
+};
+
+/// Klient węzła łańcucha Mirrorboards.
+pub struct Chain<T> {
+    auth: AuthClient<T>,
+    identity: IdentityClient<T>,
+    tx: ServiceClient<T>,
+}
+
+impl<T> std::fmt::Debug for Chain<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chain").finish_non_exhaustive()
+    }
+}
+
+/// Konto klucza: numer i sekwencja do podpisu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Account {
+    /// Numer konta.
+    pub number: u64,
+    /// Sekwencja konta.
+    pub sequence: u64,
+}
+
+/// Transakcja w bloku.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Included {
+    /// Wysokość bloku.
+    pub height: i64,
+    /// Odpowiedzi wiadomości, w kolejności wiadomości.
+    pub responses: Vec<Any>,
+}
+
+/// Błąd rozmowy z węzłem.
+#[derive(Debug, thiserror::Error)]
+pub enum ChainError {
+    /// Wywołanie gRPC nie przeszło.
+    #[error("the node call failed: {0}")]
+    Call(#[from] ConnectError),
+    /// Łańcuch odrzucił transakcję: przy sprawdzeniu albo w bloku.
+    #[error("the chain refused the transaction: {codespace} {code}: {log}")]
+    Refused {
+        /// Przestrzeń kodów modułu.
+        codespace: String,
+        /// Kod błędu w przestrzeni.
+        code: u32,
+        /// Opis błędu.
+        log: String,
+    },
+    /// Odpowiedź węzła nie ma oczekiwanego kształtu.
+    #[error("the node gave an answer that cannot be read: {0}")]
+    Unreadable(&'static str),
+}
+
+impl<T> Chain<T>
+where
+    T: ClientTransport + Clone,
+    <T::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
+    pub fn new(transport: T, config: ClientConfig) -> Self {
+        Self {
+            auth: AuthClient::new(transport.clone(), config.clone()),
+            identity: IdentityClient::new(transport.clone(), config.clone()),
+            tx: ServiceClient::new(transport, config),
+        }
+    }
+
+    /// Konto adresu albo `None`, gdy go nie ma.
+    pub async fn account(&self, address: &str) -> Result<Option<Account>, ChainError> {
+        let request = QueryAccountRequest {
+            address: address.to_owned(),
+            ..Default::default()
+        };
+        let response = match self.auth.account(request).await {
+            Ok(response) => response.into_owned(),
+            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+
+        let any = response.account.as_option().ok_or(ChainError::Unreadable(
+            "an account answer without an account",
+        ))?;
+        if any.type_url != "/cosmos.auth.v1beta1.BaseAccount" {
+            return Err(ChainError::Unreadable(
+                "an account that is not a BaseAccount",
+            ));
+        }
+
+        let account = BaseAccount::decode_from_slice(&any.value)
+            .map_err(|_| ChainError::Unreadable("a BaseAccount that does not decode"))?;
+
+        Ok(Some(Account {
+            number: account.account_number,
+            sequence: account.sequence,
+        }))
+    }
+
+    /// Tożsamość o pełnej nazwie `name` albo `None`, gdy jej nie ma.
+    pub async fn identity(&self, name: &str) -> Result<Option<Identity>, ChainError> {
+        let request = QueryIdentityByNameRequest {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        match self.identity.identity_by_name(request).await {
+            Ok(response) => Ok(response.into_owned().identity.into_option()),
+            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
+    pub async fn broadcast(&self, tx: Vec<u8>) -> Result<String, ChainError> {
+        let request = BroadcastTxRequest {
+            tx_bytes: tx,
+            mode: BroadcastMode::BROADCAST_MODE_SYNC.into(),
+            ..Default::default()
+        };
+        let response = self.tx.broadcast_tx(request).await?.into_owned();
+        let result = response
+            .tx_response
+            .into_option()
+            .ok_or(ChainError::Unreadable(
+                "a broadcast answer without a result",
+            ))?;
+
+        refused(&result)?;
+
+        Ok(result.txhash)
+    }
+
+    /// Transakcja o skrócie `hash`, gdy jest już w bloku; odmowa w bloku to błąd.
+    pub async fn included(&self, hash: &str) -> Result<Option<Included>, ChainError> {
+        let request = GetTxRequest {
+            hash: hash.to_owned(),
+            ..Default::default()
+        };
+        let response = match self.tx.get_tx(request).await {
+            Ok(response) => response.into_owned(),
+            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let result = response
+            .tx_response
+            .into_option()
+            .ok_or(ChainError::Unreadable(
+                "a transaction answer without a result",
+            ))?;
+
+        refused(&result)?;
+
+        let data = hex::decode(&result.data)
+            .map_err(|_| ChainError::Unreadable("transaction data that is not hex"))?;
+        let data = TxMsgData::decode_from_slice(&data)
+            .map_err(|_| ChainError::Unreadable("transaction data that does not decode"))?;
+
+        Ok(Some(Included {
+            height: result.height,
+            responses: data.msg_responses,
+        }))
+    }
+}
+
+fn refused(result: &TxResponse) -> Result<(), ChainError> {
+    if result.code == 0 {
+        return Ok(());
+    }
+
+    Err(ChainError::Refused {
+        codespace: result.codespace.clone(),
+        code: result.code,
+        log: result.raw_log.clone(),
+    })
+}
