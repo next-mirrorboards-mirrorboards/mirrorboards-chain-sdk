@@ -1,6 +1,8 @@
 package identityv1
 
 import (
+	"google.golang.org/grpc/codes"
+
 	errorsmod "cosmossdk.io/errors"
 )
 
@@ -15,7 +17,7 @@ var (
 	ErrInvalidKey          = errorsmod.Register(Codespace, 5, "invalid key")
 	ErrNoTopLevelIdentity  = errorsmod.Register(Codespace, 6, "signer holds no top-level identity")
 	ErrNotManager          = errorsmod.Register(Codespace, 7, "signer may not manage this identity")
-	ErrNotFound            = errorsmod.Register(Codespace, 8, "identity not found")
+	ErrNotFound            = errorsmod.RegisterWithGRPCCode(Codespace, 8, codes.NotFound, "identity not found")
 	ErrInvalidService      = errorsmod.Register(Codespace, 9, "invalid service entry")
 	ErrNotYetSupported     = errorsmod.Register(Codespace, 10, "not yet supported")
 	ErrInvalidGenesis      = errorsmod.Register(Codespace, 11, "invalid genesis state")
