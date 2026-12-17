@@ -10,7 +10,9 @@ Run from the repository root:
 A client sends the call signature and the delegation as standard base64 with padding in the
 headers Aura-Signature and Aura-Delegation. The signature covers SHA-256(domain || content),
 where content are the bytes of CallContent as sent (FW-69); a verifier checks it with the
-delegated key before it decodes the content and refuses unknown fields in the envelope. Then it
+delegated key before it decodes the content and refuses unknown fields in the envelope, in the
+content and in its time: a verifier that skips a field could miss a constraint added to the
+content later (K8 review). Then it
 compares the content with the request it sees: the chain, the target (the service behind the
 verifier), the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks
 the length of the body hash and of the nonce and the time, which lies at most WINDOW seconds
@@ -57,6 +59,7 @@ def content(
     at=(NOW, 0),
     nonce=NONCE,
     extra=b"",
+    at_extra=b"",
 ):
     """The bytes of CallContent; None leaves the time out."""
     delegation_sha256 = hashlib.sha256(DELEGATION).digest() if delegation_sha256 is None else delegation_sha256
@@ -67,7 +70,7 @@ def content(
         + field_bytes(3, method.encode())
         + field_bytes(4, delegation_sha256)
         + field_bytes(5, body_sha256)
-        + field_message(6, None if at is None else timestamp(*at))
+        + field_message(6, None if at is None else timestamp(*at) + at_extra)
         + field_bytes(7, nonce)
         + extra
     )
@@ -122,7 +125,6 @@ def cases():
         accepted("an empty body", empty, body=b""),
         accepted("signed a window before now", good, now=(NOW + WINDOW, 0)),
         accepted("signed a window after now", good, now=(NOW - WINDOW, 0)),
-        accepted("unknown field in the content", content(extra=field_varint(15, 7))),
         accepted(
             "a time with nanos",
             content(at=(NOW, 500)),
@@ -136,7 +138,7 @@ def cases():
         refused("high s", envelope(good, secp256k1.high_s(good_signature)), "signature", screen="ok"),
         refused("signature of 63 bytes", envelope(good, good_signature[:63]), "signature", screen="ok"),
         refused("no signature", envelope(good, b""), "signature", screen="ok"),
-        refused("content changed after signing", envelope(good + field_varint(15, 7), good_signature), "signature", screen="ok"),
+        refused("content changed after signing", envelope(content(nonce=bytes(NONCE_LENGTH)), good_signature), "signature", screen="ok"),
         # The signature goes before the content: a bad content with a bad signature is a
         # signature error, but screening, which only reads the content, sees the content.
         refused("content and signature both wrong", envelope(b"\x0a\xff", good_signature), "signature", screen="decode"),
@@ -146,6 +148,9 @@ def cases():
         # is good.
         refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
+        # The content is strict too, its time included.
+        refused("unknown field in the content", signed(content(extra=field_varint(15, 7))), "decode"),
+        refused("unknown field in the time", signed(content(at_extra=field_varint(15, 7))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),
         refused("another service", signed(content(target="acme/echo")), "target"),

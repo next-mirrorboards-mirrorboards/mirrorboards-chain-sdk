@@ -96,27 +96,6 @@
       }
     },
     {
-      "name": "unknown field in the content",
-      "now": {
-        "seconds": 1800000000,
-        "nanos": 0
-      },
-      "revoked": false,
-      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0678071240c43976fbff5536259ec6ecdf1a163be2c04b6300ed7d2dc3d7fa89fed55c23826578b54bf909eb71806f150a782b9f29a26672a57dbbd607b455cc48359b6d5e",
-      "result": {
-        "kind": "DELEGATION_KIND_CLIENT",
-        "key": "022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b0",
-        "not_before": {
-          "seconds": 1799913600,
-          "nanos": 0
-        },
-        "not_after": {
-          "seconds": 1800086400,
-          "nanos": 0
-        }
-      }
-    },
-    {
       "name": "signature by another key",
       "now": {
         "seconds": 1800000000,
@@ -256,6 +235,42 @@
       },
       "revoked": false,
       "delegation": "0a020aff1240edd1d6a5a65ada09557a1d4024d0fba3ad1237d0e486f13ccdba1d3ec15976951c1ee1a14e84056c5e8219f71c9d9d12b77eb4476184bde9db0238b55b44706f",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in the content",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0678071240c43976fbff5536259ec6ecdf1a163be2c04b6300ed7d2dc3d7fa89fed55c23826578b54bf909eb71806f150a782b9f29a26672a57dbbd607b455cc48359b6d5e",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in not_before",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a08088081a2da06780732060880c7acda061240da6ae8afaec403c1eb967bbc92fa59cb4fff6c75221221be7b9459e235bf770c1d77d0496e20ccb804c3021bbf40e5d5845dc5acffa68de0a66332917876fc99",
+      "result": {
+        "error": "decode"
+      }
+    },
+    {
+      "name": "unknown field in not_after",
+      "now": {
+        "seconds": 1800000000,
+        "nanos": 0
+      },
+      "revoked": false,
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632080880c7acda06780712409c5a241f0f93aa87d30c777eb286be76a0472a37eab7f2be1d8216c752015e050486d9f8ff3f804e0b3f8bdf34c0635702b949b9e99dc3e3b3d5a34398211f22",
       "result": {
         "error": "decode"
       }
@@ -518,6 +533,16 @@
     {
       "name": "content is not protobuf",
       "delegation": "0a020aff1240edd1d6a5a65ada09557a1d4024d0fba3ad1237d0e486f13ccdba1d3ec15976951c1ee1a14e84056c5e8219f71c9d9d12b77eb4476184bde9db0238b55b44706f",
+      "error": "decode"
+    },
+    {
+      "name": "unknown field in the content",
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632060880c7acda0678071240c43976fbff5536259ec6ecdf1a163be2c04b6300ed7d2dc3d7fa89fed55c23826578b54bf909eb71806f150a782b9f29a26672a57dbbd607b455cc48359b6d5e",
+      "error": "decode"
+    },
+    {
+      "name": "unknown field in not_after",
+      "delegation": "0a4c0a116d6972726f72626f617264732d74657374100318012221022bbe83ba1af230dc06a960207aacbe4cb50172058e7d51d1fcd589a18a1ad1b02a06088081a2da0632080880c7acda06780712409c5a241f0f93aa87d30c777eb286be76a0472a37eab7f2be1d8216c752015e050486d9f8ff3f804e0b3f8bdf34c0635702b949b9e99dc3e3b3d5a34398211f22",
       "error": "decode"
     }
   ]

@@ -143,7 +143,7 @@ pub enum DelegationError {
 pub struct SignError;
 
 /// Pierwszy etap sprawdzania delegacji: najpierw koperta (bez nieznanych pól) i podpis nad
-/// bajtami treści, potem treść i czas `now`. Odwołanie sprawdza drugi etap,
+/// bajtami treści, potem treść (też bez nieznanych pól) i czas `now`. Odwołanie sprawdza drugi etap,
 /// [`VerifiedDelegation::unrevoked`], ze stanem z łańcucha.
 pub fn verify(
     delegation: &[u8],
@@ -159,8 +159,7 @@ pub fn verify(
 
     verify_signature(issuer.key, &delegation.content, &delegation.signature)?;
 
-    let content = DelegationContent::decode_from_slice(&delegation.content)
-        .map_err(|_| DelegationError::Decode)?;
+    let content = strict_content(&delegation.content)?;
 
     if content.chain_id != issuer.chain_id {
         return Err(DelegationError::ChainId);
@@ -208,9 +207,25 @@ pub fn verify(
     })
 }
 
+/// Treść delegacji: ścisła, razem z jej czasami. Weryfikator, który pomija pole, przeoczyłby
+/// ograniczenie dodane później (przegląd K8).
+fn strict_content(bytes: &[u8]) -> Result<DelegationContent, DelegationError> {
+    let content =
+        DelegationContent::decode_from_slice(bytes).map_err(|_| DelegationError::Decode)?;
+    let strict = |time: &Timestamp| time.__buffa_unknown_fields.is_empty();
+    if !content.__buffa_unknown_fields.is_empty()
+        || !content.not_before.as_option().is_none_or(strict)
+        || !content.not_after.as_option().is_none_or(strict)
+    {
+        return Err(DelegationError::Decode);
+    }
+    Ok(content)
+}
+
 /// Numer tożsamości, którą wskazuje delegacja, odczytany przed jakimkolwiek sprawdzeniem:
 /// NIEZAUFANY. Strażnik potrzebuje go tylko po to, żeby wiedzieć, o którą tożsamość zapytać
-/// łańcuch; potem [`verify`] sprawdza delegację kluczem tej tożsamości. Koperta i tu jest ścisła.
+/// łańcuch; potem [`verify`] sprawdza delegację kluczem tej tożsamości. Koperta i treść są i tu
+/// ścisłe.
 pub fn claimed_identity(delegation: &[u8]) -> Result<u64, DelegationError> {
     let delegation =
         Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
@@ -219,8 +234,7 @@ pub fn claimed_identity(delegation: &[u8]) -> Result<u64, DelegationError> {
         return Err(DelegationError::Decode);
     }
 
-    let content = DelegationContent::decode_from_slice(&delegation.content)
-        .map_err(|_| DelegationError::Decode)?;
+    let content = strict_content(&delegation.content)?;
 
     if content.identity == 0 {
         return Err(DelegationError::Identity);

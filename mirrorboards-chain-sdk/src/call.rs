@@ -255,6 +255,17 @@ fn check_content(
 ) -> Result<VerifiedCall, CallError> {
     let content = CallContent::decode_from_slice(content).map_err(|_| CallError::Decode)?;
 
+    // Treść jest ścisła, razem z czasem: weryfikator, który pomija pole, przeoczyłby
+    // ograniczenie dodane później (przegląd K8).
+    if !content.__buffa_unknown_fields.is_empty()
+        || content
+            .time
+            .as_option()
+            .is_some_and(|time| !time.__buffa_unknown_fields.is_empty())
+    {
+        return Err(CallError::Decode);
+    }
+
     if content.chain_id != request.chain_id {
         return Err(CallError::ChainId);
     }

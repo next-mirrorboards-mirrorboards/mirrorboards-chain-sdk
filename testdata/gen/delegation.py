@@ -8,7 +8,9 @@ encoding, SHA-256 and secp256k1 from the Python standard library. Run from the r
 
 The signature covers SHA-256(domain || content), where content are the bytes of
 DelegationContent as sent (FW-69); a verifier checks it before it decodes the content and
-refuses unknown fields in the envelope. The revocation of the delegated key comes last, in a
+refuses unknown fields in the envelope. The content is strict too: an unknown field in it or in
+its times is an error, because a verifier that skips a field could miss a constraint added to
+the content later (K8 review). The revocation of the delegated key comes last, in a
 second stage with the state from the chain; a case says whether the chain has revoked it.
 """
 
@@ -73,6 +75,8 @@ def content(
     not_before=(NOW - DAY, 0),
     not_after=(NOW + DAY, 0),
     extra=b"",
+    not_before_extra=b"",
+    not_after_extra=b"",
 ):
     """The bytes of DelegationContent; None leaves a field out."""
     key = secp256k1.public_key(DEVICE_PRIVATE) if key is None else key
@@ -81,8 +85,8 @@ def content(
         + field_varint(2, identity)
         + field_varint(3, kind)
         + field_bytes(4, key)
-        + field_message(5, None if not_before is None else timestamp(*not_before))
-        + field_message(6, None if not_after is None else timestamp(*not_after))
+        + field_message(5, None if not_before is None else timestamp(*not_before) + not_before_extra)
+        + field_message(6, None if not_after is None else timestamp(*not_after) + not_after_extra)
         + extra
     )
 
@@ -139,11 +143,6 @@ def cases():
         accepted("lifetime of exactly 30 days", thirty_days, (NOW, 0), (NOW + CLIENT_MAX_LIFETIME, 0)),
         accepted("at not_before", good, *window, now=(NOW - DAY, 0)),
         accepted("one nanosecond before not_after", good, *window, now=(NOW + DAY - 1, 999_999_999)),
-        accepted(
-            "unknown field in the content",
-            content(extra=field_varint(15, 7)),
-            *window,
-        ),
 
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
         refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
@@ -159,6 +158,10 @@ def cases():
         # Koperta jest ścisła: nieznane pole to błąd, choć podpis treści jest dobry.
         refused("unknown field in the envelope", signed(good) + field_varint(15, 7), "decode"),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
+        # Treść też jest ścisła, razem z jej czasami.
+        refused("unknown field in the content", signed(content(extra=field_varint(15, 7))), "decode"),
+        refused("unknown field in not_before", signed(content(not_before_extra=field_varint(15, 7))), "decode"),
+        refused("unknown field in not_after", signed(content(not_after_extra=field_varint(15, 7))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("other identity", signed(content(identity=IDENTITY + 1)), "identity"),
         refused("no kind", signed(content(kind=KIND_UNSPECIFIED)), "kind"),
@@ -188,7 +191,7 @@ def cases():
 
 def claims():
     """The identity a delegation names, read before anything is checked: a guard needs it to know
-    which identity to ask the chain for. The envelope is strict here too."""
+    which identity to ask the chain for. The envelope and the content are strict here too."""
     good = signed(content())
     return [
         {"name": "valid", "delegation": good.hex(), "identity": IDENTITY},
@@ -197,6 +200,8 @@ def claims():
         {"name": "delegation is not protobuf", "delegation": "ffffff", "error": "decode"},
         {"name": "unknown field in the envelope", "delegation": (good + field_varint(15, 7)).hex(), "error": "decode"},
         {"name": "content is not protobuf", "delegation": signed(b"\x0a\xff").hex(), "error": "decode"},
+        {"name": "unknown field in the content", "delegation": signed(content(extra=field_varint(15, 7))).hex(), "error": "decode"},
+        {"name": "unknown field in not_after", "delegation": signed(content(not_after_extra=field_varint(15, 7))).hex(), "error": "decode"},
     ]
 
 

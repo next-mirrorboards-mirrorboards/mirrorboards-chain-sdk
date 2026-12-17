@@ -37,8 +37,9 @@ Tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88, FW-186). 
 niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 bajty r || s
 z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
 sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
-ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas; koperta nie może mieć nieznanych
-pól. To pierwszy etap, `verify`, który daje `VerifiedDelegation` (bez `Clone`). Odwołania zna
+ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas; ani koperta, ani treść (razem z jej
+czasami) nie może mieć nieznanych pól: weryfikator, który pomija pole, przeoczyłby ograniczenie
+dodane później. To pierwszy etap, `verify`, który daje `VerifiedDelegation` (bez `Clone`). Odwołania zna
 łańcuch (zapytanie `Revocation`), więc drugi etap, `unrevoked(stan, now)`, przyjmuje stan
 z łańcucha, sprawdza jeszcze raz okres ważności w chwili `now` i dopiero on daje
 `AuthorizedDelegation`, która autoryzuje klucz.
@@ -69,7 +70,7 @@ standardowy base64 z dopełnieniem w postaci kanonicznej (`encode_header`, `deco
 Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowaniem treści, potem
 łańcuch, cel (usługa za strażnikiem), metodę i skrót delegacji względem żądania, które widzi,
 długość skrótu ciała i nonce i czas: najwyżej 60 s od zegara strażnika w obie strony, włącznie.
-Koperta nie może mieć nieznanych pól. Skrót ciała porównuje `VerifiedCall::check_body` na
+Ani koperta, ani treść (razem z czasem) nie może mieć nieznanych pól. Skrót ciała porównuje `VerifiedCall::check_body` na
 końcu, gdy strażnik przeczyta ciało. `call::screen` robi te same sprawdzenia treści bez podpisu
 i bez ciała: strażnik odrzuca nim wywołanie, zanim zapyta łańcuch o klucz, a nonce z niego
 (`ScreenedCall::nonce`) tylko porównuje z zapamiętanymi, nigdy go nie zapamiętuje. Nonce wraca do
