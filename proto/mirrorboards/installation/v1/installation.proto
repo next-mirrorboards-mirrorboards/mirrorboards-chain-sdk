@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+// Spis instalacji Aury (FW-13).
+package mirrorboards.installation.v1;
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/installation/v1;installationv1";
+
+// Instalacja Aury w spisie: jej aura chain i punkt dostępu do niego.
+message Installation {
+  // Chain-id aura chaina instalacji; tak wpis usługi wskazuje instalację.
+  string chain_id = 1;
+  // Adres gRPC węzła aura chaina, np. `https://aura.example.org:9090`: schemat, host
+  // i opcjonalny port, bez ścieżki.
+  string aura = 2;
+}
+
+// Parametry spisu.
+message Params {
+  // Numer tożsamości operatora sieci: tylko klucz, który nią zarządza, zmienia spis (FW-13).
+  // Zero: spisu nie zmienia nikt.
+  uint64 operator = 1;
+}

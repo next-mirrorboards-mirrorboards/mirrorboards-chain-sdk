@@ -1,0 +1,222 @@
+{
+  "description": "Reguły wpisu instalacji (FW-13): adresy i całe wpisy. Plik pisany ręcznie; sprawdzają go testy Go (pakiet installation) i Rust (moduł installation).",
+  "endpoints": [
+    {
+      "input": "http://127.0.0.1:9190",
+      "valid": true
+    },
+    {
+      "input": "https://aura.example.org:9090",
+      "valid": true
+    },
+    {
+      "input": "https://aura.example.org",
+      "valid": true
+    },
+    {
+      "input": "http://localhost:1",
+      "valid": true
+    },
+    {
+      "input": "http://localhost:65535",
+      "valid": true
+    },
+    {
+      "input": "https://a",
+      "valid": true
+    },
+    {
+      "input": "https://0.0.0.0",
+      "valid": true
+    },
+    {
+      "input": "https://255.255.255.255:443",
+      "valid": true
+    },
+    {
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.org",
+      "valid": true
+    },
+    {
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "valid": false
+    },
+    {
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.org",
+      "valid": false
+    },
+    {
+      "input": "",
+      "valid": false
+    },
+    {
+      "input": "aura.example.org:9090",
+      "valid": false
+    },
+    {
+      "input": "ftp://aura.example.org",
+      "valid": false
+    },
+    {
+      "input": "HTTPS://aura.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://",
+      "valid": false
+    },
+    {
+      "input": "https://:9090",
+      "valid": false
+    },
+    {
+      "input": "https://Aura.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org/",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org/path",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org?x=1",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org#x",
+      "valid": false
+    },
+    {
+      "input": "https://user@aura.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:0",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:65536",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:09090",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:90a",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org:9090:1",
+      "valid": false
+    },
+    {
+      "input": "https://-aura.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aura-.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aura..example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aura.example.org.",
+      "valid": false
+    },
+    {
+      "input": "https://aura_x.example.org",
+      "valid": false
+    },
+    {
+      "input": "https://256.0.0.1",
+      "valid": false
+    },
+    {
+      "input": "https://01.0.0.1",
+      "valid": false
+    },
+    {
+      "input": "https://1.2.3",
+      "valid": false
+    },
+    {
+      "input": "https://1.2.3.4.5",
+      "valid": false
+    },
+    {
+      "input": "https://[::1]:9090",
+      "valid": false
+    },
+    {
+      "input": "https://aura example.org",
+      "valid": false
+    },
+    {
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddd:65535",
+      "valid": true
+    },
+    {
+      "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddd:65535",
+      "valid": false
+    },
+    {
+      "input": "https://1.2.3.4a",
+      "valid": true
+    },
+    {
+      "input": "https://aura.123",
+      "valid": false
+    },
+    {
+      "input": "https://123a.org",
+      "valid": true
+    }
+  ],
+  "installations": [
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190"
+      },
+      "valid": true
+    },
+    {
+      "installation": {
+        "chain_id": "Aura",
+        "aura": "http://127.0.0.1:9190"
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "",
+        "aura": "http://127.0.0.1:9190"
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": ""
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "127.0.0.1:9190"
+      },
+      "valid": false
+    }
+  ]
+}

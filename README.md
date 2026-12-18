@@ -10,7 +10,8 @@ Reguły łańcucha Mirrorboards w jednym miejscu, dla Go i Rust, z jednym zestaw
 - `proto/`: proto łańcucha, pakiety `mirrorboards.<moduł>.v1` (FW-75); część jednego grafu buf.
 - `mirrorboards/`: kod Go z proto (gocosmos, `buf.gen.yaml`) i kod obok niego: codec, błędy,
   klucze.
-- `names/`, `services/`: reguły nazw tożsamości i wpisu usługi w Go.
+- `names/`, `services/`, `installation/`: reguły nazw tożsamości, wpisu usługi i wpisu spisu
+  instalacji w Go.
 - `proof/`: sprawdzanie wpisu magazynu z dowodem względem korzenia stanu w Go.
 - `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami, z weryfikacją delegacji,
   transakcjami i klientem węzła; typy proto łańcucha i Cosmos SDK generuje z grafu buf
@@ -27,10 +28,20 @@ i nie ma `--`. Nazwa najwyższego poziomu to jedna etykieta o długości co najm
 
 ## Wpis usługi
 
-Instalacja to chain-id aura chaina, w której działa usługa (do czasu spisu instalacji): od 1
-do 50 znaków tej samej gramatyki co etykieta. Typ to pełna nazwa usługi proto
+Instalacja to chain-id aura chaina, w której działa usługa, czyli klucz jej wpisu w spisie
+instalacji (FW-13): od 1 do 50 znaków tej samej gramatyki co etykieta. Typ to pełna nazwa usługi proto
 `<wydawca>.<produkt>.v1.<Usługa>`, z wydawcą `xboards` albo `aura` (FW-76, FW-77), np.
 `xboards.echo.v1.Echo`, najwyżej 128 znaków. Wektory: `testdata/services/vectors.json`.
+
+## Wpis spisu instalacji
+
+`Installation{chain_id, aura}` (FW-13): chain-id to instalacja z reguł wpisu usługi, `aura` to
+adres gRPC węzła jej aura chaina. Adres to `http://` albo `https://`, host i opcjonalny port,
+bez ścieżki, zapytania, fragmentu i userinfo, cały najwyżej 256 bajtów; host to nazwa DNS
+małymi literami (etykiety od 1 do 63 znaków, ostatnia nie z samych cyfr) albo IPv4 bez zer
+wiodących; port od 1 do 65535 bez zer wiodących. Go: `installation.IsEndpoint` i `installationv1.ValidateInstallation`,
+Rust: `installation::is_installation`; wektory: `testdata/installation/vectors.json`.
+`Chain::installation` i `Chain::installations` czytają spis.
 
 ## Delegacje
 

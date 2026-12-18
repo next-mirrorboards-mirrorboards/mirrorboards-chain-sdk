@@ -15,6 +15,7 @@ use crate::proto::cosmos::auth::v1beta1::{
     BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
 };
 use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
+use crate::proto::cosmos::base::query::v1beta1::PageRequest;
 use crate::proto::cosmos::base::tendermint::v1beta1::{
     ABCIQueryRequest, ServiceClient as NodeClient,
 };
@@ -25,11 +26,16 @@ use crate::proto::mirrorboards::identity::v1::{
     Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
     QueryRevocationRequest,
 };
+use crate::proto::mirrorboards::installation::v1::{
+    Installation, QueryClient as InstallationClient, QueryInstallationRequest,
+    QueryInstallationsRequest,
+};
 
 /// Klient węzła łańcucha Mirrorboards.
 pub struct Chain<T> {
     auth: AuthClient<T>,
     identity: IdentityClient<T>,
+    installation: InstallationClient<T>,
     node: NodeClient<T>,
     tx: ServiceClient<T>,
 }
@@ -99,6 +105,7 @@ where
         Self {
             auth: AuthClient::new(transport.clone(), config.clone()),
             identity: IdentityClient::new(transport.clone(), config.clone()),
+            installation: InstallationClient::new(transport.clone(), config.clone()),
             node: NodeClient::new(transport.clone(), config.clone()),
             tx: ServiceClient::new(transport, config),
         }
@@ -175,6 +182,45 @@ where
         } else {
             Revocation::NotRevoked
         })
+    }
+
+    /// Instalacja Aury o chain-id `chain_id` ze spisu (FW-13) albo `None`, gdy jej tam nie ma.
+    pub async fn installation(&self, chain_id: &str) -> Result<Option<Installation>, ChainError> {
+        let request = QueryInstallationRequest {
+            chain_id: chain_id.to_owned(),
+            ..Default::default()
+        };
+        match self.installation.installation(request).await {
+            Ok(response) => Ok(response.into_owned().installation.into_option()),
+            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Wszystkie instalacje spisu (FW-13), rosnąco po chain-id, strona po stronie.
+    pub async fn installations(&self) -> Result<Vec<Installation>, ChainError> {
+        let mut installations = Vec::new();
+        let mut key = Vec::new();
+        loop {
+            let request = QueryInstallationsRequest {
+                pagination: PageRequest {
+                    key: key.clone(),
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            };
+            let response = self.installation.installations(request).await?.into_owned();
+            installations.extend(response.installations);
+            key = response
+                .pagination
+                .into_option()
+                .map(|page| page.next_key)
+                .unwrap_or_default();
+            if key.is_empty() {
+                return Ok(installations);
+            }
+        }
     }
 
     /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem (zapytanie ABCI

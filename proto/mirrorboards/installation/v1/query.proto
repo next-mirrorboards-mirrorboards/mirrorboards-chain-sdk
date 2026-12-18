@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+// Zapytania spisu instalacji.
+package mirrorboards.installation.v1;
+
+import "cosmos/base/query/v1beta1/pagination.proto";
+import "mirrorboards/installation/v1/installation.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/installation/v1;installationv1";
+
+// Query czyta spis instalacji.
+service Query {
+  // Installation zwraca instalację o chain-id.
+  rpc Installation(QueryInstallationRequest) returns (QueryInstallationResponse);
+  // Installations zwraca instalacje spisu, rosnąco po chain-id.
+  rpc Installations(QueryInstallationsRequest) returns (QueryInstallationsResponse);
+  // Params zwraca parametry spisu.
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse);
+}
+
+// Prośba o instalację.
+message QueryInstallationRequest {
+  // Chain-id aura chaina instalacji.
+  string chain_id = 1;
+}
+
+// Instalacja o chain-id.
+message QueryInstallationResponse {
+  // Instalacja.
+  Installation installation = 1;
+}
+
+// Prośba o instalacje spisu.
+message QueryInstallationsRequest {
+  // Strona; bez liczenia wszystkich (`count_total` jest odrzucane).
+  cosmos.base.query.v1beta1.PageRequest pagination = 1;
+}
+
+// Instalacje spisu.
+message QueryInstallationsResponse {
+  // Instalacje tej strony.
+  repeated Installation installations = 1;
+  // Następna strona.
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+// Prośba o parametry.
+message QueryParamsRequest {}
+
+// Parametry spisu.
+message QueryParamsResponse {
+  // Parametry.
+  Params params = 1;
+}

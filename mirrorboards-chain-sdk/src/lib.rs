@@ -1,6 +1,6 @@
-//! Reguły łańcucha Mirrorboards dla Rust (FW-71): nazwy, wpis usługi, delegacje, podpisy
-//! wywołań, gaz, adresy kont, transakcje oraz klucze i dowody wpisów magazynu tożsamości
-//! (FW-11), z typami proto łańcucha i Cosmos SDK. Te same reguły ma pakiet Go w tym
+//! Reguły łańcucha Mirrorboards dla Rust (FW-71): nazwy, wpis usługi, wpis spisu instalacji
+//! (FW-13), delegacje, podpisy wywołań, gaz, adresy kont, transakcje oraz klucze i dowody wpisów
+//! magazynu tożsamości (FW-11), z typami proto łańcucha i Cosmos SDK. Te same reguły ma pakiet Go w tym
 //! repozytorium, a obie implementacje czytają wektory z `testdata/`.
 
 pub mod address;
@@ -9,6 +9,7 @@ pub mod chain;
 pub mod delegation;
 pub mod gas;
 pub mod identity;
+pub mod installation;
 pub mod names;
 pub mod proof;
 pub mod proto;

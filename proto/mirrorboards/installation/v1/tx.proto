@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+// Transakcje spisu instalacji.
+package mirrorboards.installation.v1;
+
+import "amino/amino.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "mirrorboards/installation/v1/installation.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/installation/v1;installationv1";
+
+// Msg zmienia spis instalacji; tylko operator sieci (FW-13).
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  // SetInstallation dodaje instalację albo zastępuje wpis o tym samym chain-id.
+  rpc SetInstallation(MsgSetInstallationRequest) returns (MsgSetInstallationResponse);
+  // RemoveInstallation usuwa instalację ze spisu.
+  rpc RemoveInstallation(MsgRemoveInstallationRequest) returns (MsgRemoveInstallationResponse);
+}
+
+// Dodanie albo zastąpienie instalacji.
+message MsgSetInstallationRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgSetInstallation";
+
+  // Adres klucza, który zarządza tożsamością operatora (Keeper.Manager modułu tożsamości).
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Wpis instalacji.
+  Installation installation = 2;
+}
+
+// Ustawiona instalacja.
+message MsgSetInstallationResponse {}
+
+// Usunięcie instalacji.
+message MsgRemoveInstallationRequest {
+  option (cosmos.msg.v1.signer) = "signer";
+  option (amino.name) = "mirrorboards/MsgRemoveInstallation";
+
+  // Adres klucza, który zarządza tożsamością operatora (Keeper.Manager modułu tożsamości).
+  string signer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // Chain-id instalacji.
+  string chain_id = 2;
+}
+
+// Usunięta instalacja.
+message MsgRemoveInstallationResponse {}

@@ -2,7 +2,7 @@
 // działa usługa, i typu usługi. Te same reguły ma crate mirrorboards-chain-sdk, a obie
 // implementacje czytają wektory z testdata/services/vectors.json.
 //
-// Instalacja to chain-id jej aura chaina, do czasu spisu instalacji (FW-13): od 1 do 50
+// Instalacja to chain-id jej aura chaina, klucz jej wpisu w spisie instalacji (FW-13): od 1 do 50
 // znaków a-z, 0-9 i '-', zaczyna się literą, nie kończy się '-' i nie ma "--". Typ to pełna
 // nazwa usługi proto `<wydawca>.<produkt>.v1.<Usługa>` (FW-76, FW-77): wydawca `xboards`
 // albo `aura`, produkt z a-z i 0-9 zaczynający się literą, usługa z liter i cyfr zaczynająca

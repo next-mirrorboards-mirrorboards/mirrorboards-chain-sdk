@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+// Stan genesis spisu instalacji.
+package mirrorboards.installation.v1;
+
+import "mirrorboards/installation/v1/installation.proto";
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/installation/v1;installationv1";
+
+// Stan modułu w genesis i w eksporcie.
+message GenesisState {
+  // Parametry.
+  Params params = 1;
+  // Instalacje, rosnąco po chain-id.
+  repeated Installation installations = 2;
+}
