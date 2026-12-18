@@ -45,6 +45,12 @@ pub fn revocation_key(number: u64, key: &[u8]) -> Vec<u8> {
     revocation
 }
 
+/// Klucz następnego wolnego numeru tożsamości (`collections.Sequence`): sam przedrostek.
+/// Wartość to [`number_value`]; tożsamości mają numery mniejsze od niej.
+pub fn numbers_key() -> Vec<u8> {
+    vec![NUMBERS_PREFIX]
+}
+
 /// Wartość kolekcji nazw: numer tożsamości jako 8 bajtów big-endian.
 pub fn number_value(number: u64) -> [u8; 8] {
     number.to_be_bytes()

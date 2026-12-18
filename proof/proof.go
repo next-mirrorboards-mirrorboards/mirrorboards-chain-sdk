@@ -60,7 +60,14 @@ const (
 	ReasonValueNotProven Reason = "value_not_proven"
 	// ReasonAbsenceNotProven: dowód nie dowodzi nieobecności klucza.
 	ReasonAbsenceNotProven Reason = "absence_not_proven"
+	// ReasonTooDeep: ścieżka dowodu ma więcej operacji niż MaxDepth.
+	ReasonTooDeep Reason = "too_deep"
 )
+
+// MaxDepth to najwięcej operacji wewnętrznych jednej ścieżki dowodu ICS23 (klucza, sąsiada albo
+// magazynu). Drzewo AVL o 2^40 wpisach ma ścieżki najwyżej około 58; dłuższą ścieżkę odrzuca się
+// przed liczeniem skrótów, więc węzeł, który kłamie, nie każe weryfikatorowi liczyć bez końca.
+const MaxDepth = 64
 
 // InvalidProofError to odrzucenie dowodu z powodem.
 type InvalidProofError struct {
@@ -160,6 +167,10 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 		return nil, nil, err
 	}
 
+	if depth(leaf) > MaxDepth || depth(stores) > MaxDepth {
+		return nil, nil, invalid(ReasonTooDeep, "a proof path has more than %d operations", MaxDepth)
+	}
+
 	if member && leaf.GetExist() == nil {
 		return nil, nil, invalid(ReasonNotExistence, "the key proof is not an existence proof")
 	}
@@ -182,6 +193,20 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 	}
 
 	return leaf, storeRoot, nil
+}
+
+// depth to najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych
+// postaci, które weryfikator i tak odrzuca.
+func depth(proof *ics23.CommitmentProof) int {
+	if exist := proof.GetExist(); exist != nil {
+		return len(exist.Path)
+	}
+
+	if nonexist := proof.GetNonexist(); nonexist != nil {
+		return max(len(nonexist.GetLeft().GetPath()), len(nonexist.GetRight().GetPath()))
+	}
+
+	return 0
 }
 
 func decode(data []byte) (*ics23.CommitmentProof, error) {

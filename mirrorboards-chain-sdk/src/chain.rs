@@ -245,11 +245,11 @@ where
         let response = self.node.abci_query(request).await?.into_owned();
 
         if response.code != 0 {
-            return Err(ChainError::Refused {
-                codespace: response.codespace,
-                code: response.code,
-                log: response.log,
-            });
+            return Err(ChainError::refused(
+                &response.codespace,
+                response.code,
+                &response.log,
+            ));
         }
 
         if response.height != height {
@@ -294,11 +294,11 @@ where
         let response = self.node.abci_query(request).await?.into_owned();
 
         if response.code != 0 {
-            return Err(ChainError::Refused {
-                codespace: response.codespace,
-                code: response.code,
-                log: response.log,
-            });
+            return Err(ChainError::refused(
+                &response.codespace,
+                response.code,
+                &response.log,
+            ));
         }
 
         if response.height <= 0 {
@@ -374,9 +374,56 @@ fn refused(result: &TxResponse) -> Result<(), ChainError> {
         return Ok(());
     }
 
-    Err(ChainError::Refused {
-        codespace: result.codespace.clone(),
-        code: result.code,
-        log: result.raw_log.clone(),
-    })
+    Err(ChainError::refused(
+        &result.codespace,
+        result.code,
+        &result.raw_log,
+    ))
+}
+
+/// Najwięcej znaków napisu węzła w błędzie: dłuższy węzeł nie zapełni dziennika.
+const NODE_TEXT_CHARS: usize = 256;
+
+impl ChainError {
+    /// Odmowa węzła z jego napisami przyciętymi do [`NODE_TEXT_CHARS`] znaków, ze znakami
+    /// sterującymi zapisanymi jako `\u{…}`: napisy pochodzą od węzła, któremu czytelnik nie musi
+    /// ufać, i idą do dziennika.
+    fn refused(codespace: &str, code: u32, log: &str) -> Self {
+        Self::Refused {
+            codespace: bounded(codespace),
+            code,
+            log: bounded(log),
+        }
+    }
+}
+
+/// Napis węzła przycięty do [`NODE_TEXT_CHARS`] znaków, ze znakami sterującymi jako `\u{…}`.
+fn bounded(text: &str) -> String {
+    let mut bounded = String::new();
+    for (index, character) in text.chars().enumerate() {
+        if index == NODE_TEXT_CHARS {
+            bounded.push('…');
+            break;
+        }
+        if character.is_control() {
+            bounded.extend(character.escape_unicode());
+        } else {
+            bounded.push(character);
+        }
+    }
+    bounded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_text_is_bounded_and_without_control_characters() {
+        assert_eq!(bounded("out of gas"), "out of gas");
+        assert_eq!(bounded("a\x1b[2Jb\n"), "a\\u{1b}[2Jb\\u{a}");
+        let long = "x".repeat(NODE_TEXT_CHARS + 10);
+        assert_eq!(bounded(&long).chars().count(), NODE_TEXT_CHARS + 1);
+        assert!(bounded(&long).ends_with('…'));
+    }
 }

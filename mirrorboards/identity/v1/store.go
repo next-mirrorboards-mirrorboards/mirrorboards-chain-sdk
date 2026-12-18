@@ -43,6 +43,12 @@ func RevocationKey(number uint64, key []byte) []byte {
 	return append(binary.BigEndian.AppendUint64([]byte{RevocationsPrefix}, number), key...)
 }
 
+// NumbersKey to klucz następnego wolnego numeru tożsamości (collections.Sequence): sam
+// przedrostek. Wartość to NumberValue; tożsamości mają numery mniejsze od niej.
+func NumbersKey() []byte {
+	return []byte{NumbersPrefix}
+}
+
 // RevokedValue to wartość odwołania (collections.BoolValue, true). Nie jest pusta: ICS23 nie
 // liczy dowodu wpisu z pustą wartością, a taki wpis jako sąsiad psułby też dowody nieobecności
 // kluczy obok niego.

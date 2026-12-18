@@ -129,7 +129,8 @@ bierze je stąd (`mirrorboards/identity/v1/store.go`, w Rust `identity`):
 - nazwa: `0x02 ‖ pełna nazwa` → numer (8 bajtów big-endian);
 - odwołanie delegacji: `0x03 ‖ numer ‖ klucz` → `0x01`; delegacja nieodwołana to dowód
   nieobecności tego klucza. Wartość nie jest pusta, bo ICS23 nie dowodzi pustych wartości;
-- następny wolny numer: `0x04` → numer.
+- następny wolny numer: `0x04` → numer (`NumbersKey`, `numbers_key`); tożsamości mają numery
+  mniejsze od niego.
 
 Dowód to dwie operacje z zapytania ABCI z `prove=true` (`/store/identity/key`): `ics23:iavl`
 (klucz w drzewie magazynu) i `ics23:simple` (magazyn w drzewie łańcucha). `proof` w Go i Rust
@@ -150,6 +151,11 @@ kluczem niż pytany, a dowodu nie sprawdza; to robi `proof` korzeniem z nagłów
 `Chain::latest(store, key)` to to samo zapytanie bez dowodu na najnowszej wysokości węzła:
 oddaje wpis z wysokością stanu, z której pochodzi (np. `x` zapisuje, od której wysokości łańcuch
 pokazuje tożsamość).
+
+Ścieżka dowodu (klucza, sąsiada w dowodzie nieobecności i magazynu) ma najwyżej `MaxDepth`
+(`MAX_DEPTH`) = 64 operacje; dłuższą `proof` odrzuca z powodem `too_deep`, zanim policzy jakikolwiek
+skrót. Napisy odmowy węzła (`ChainError::Refused`) klient Rust przycina do 256 znaków i zapisuje
+w nich znaki sterujące jako `\u{…}`: idą do dziennika czytelnika, który węzłowi nie musi ufać.
 
 ## Kod Go z proto
 

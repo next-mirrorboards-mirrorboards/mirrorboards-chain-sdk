@@ -24,6 +24,11 @@ pub struct Op {
     pub data: Vec<u8>,
 }
 
+/// Najwięcej operacji wewnętrznych jednej ścieżki dowodu ICS23 (klucza, sąsiada albo magazynu).
+/// Drzewo AVL o 2^40 wpisach ma ścieżki najwyżej około 58; dłuższą ścieżkę odrzuca się przed
+/// liczeniem skrótów, więc węzeł, który kłamie, nie każe weryfikatorowi liczyć bez końca.
+pub const MAX_DEPTH: usize = 64;
+
 /// Dowód nie dowodzi tego, o co pytano: powód i opis.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid proof: {detail}")]
@@ -62,6 +67,8 @@ pub enum Reason {
     ValueNotProven,
     /// Dowód nie dowodzi nieobecności klucza.
     AbsenceNotProven,
+    /// Ścieżka dowodu ma więcej operacji niż [`MAX_DEPTH`].
+    TooDeep,
 }
 
 impl Reason {
@@ -81,6 +88,7 @@ impl Reason {
             Reason::StoreNotInRoot => "store_not_in_root",
             Reason::ValueNotProven => "value_not_proven",
             Reason::AbsenceNotProven => "absence_not_proven",
+            Reason::TooDeep => "too_deep",
         }
     }
 }
@@ -194,6 +202,13 @@ fn open(
     let leaf = decode(&leaf_op.data)?;
     let stores = decode(&store_op.data)?;
 
+    if depth(&leaf) > MAX_DEPTH || depth(&stores) > MAX_DEPTH {
+        return Err(invalid(
+            Reason::TooDeep,
+            format!("a proof path has more than {MAX_DEPTH} operations"),
+        ));
+    }
+
     // Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
     // nieistnienia, jak CommitmentProof.Calculate w Go.
     let existence = match (&leaf.proof, member) {
@@ -245,6 +260,21 @@ fn open(
     }
 
     Ok((leaf, store_root))
+}
+
+/// Najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych postaci,
+/// które weryfikator i tak odrzuca.
+fn depth(proof: &CommitmentProof) -> usize {
+    match &proof.proof {
+        Some(Proof::Exist(exist)) => exist.path.len(),
+        Some(Proof::Nonexist(nonexist)) => [&nonexist.left, &nonexist.right]
+            .into_iter()
+            .flatten()
+            .map(|neighbour| neighbour.path.len())
+            .max()
+            .unwrap_or(0),
+        _ => 0,
+    }
 }
 
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {

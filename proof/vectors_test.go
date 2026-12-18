@@ -211,7 +211,7 @@ func build(t *testing.T) Vectors {
 	revoked := bytes.Repeat([]byte{0x03}, 33)
 	other := bytes.Repeat([]byte{0x04}, 33)
 	c.set(identityv1.StoreKey, identityv1.RevocationKey(7, revoked), identityv1.RevokedValue())
-	c.set(identityv1.StoreKey, []byte{identityv1.NumbersPrefix}, identityv1.NumberValue(21))
+	c.set(identityv1.StoreKey, identityv1.NumbersKey(), identityv1.NumberValue(21))
 	c.set("acc", []byte("account-2"), []byte("balance-2"))
 	c.commit = c.store.Commit()
 	root := hex.EncodeToString(c.commit.Hash)
@@ -251,6 +251,7 @@ func build(t *testing.T) Vectors {
 		absent("delegation key not revoked", notRevokedOps, notRevokedKey, ""),
 		absent("unknown name", c.prove(identityv1.StoreKey, identityv1.NameKey("mania/nope")), identityv1.NameKey("mania/nope"), ""),
 		member("revoked delegation key", c.prove(identityv1.StoreKey, revokedKey), revokedKey, identityv1.RevokedValue(), ""),
+		member("next identity number", c.prove(identityv1.StoreKey, identityv1.NumbersKey()), identityv1.NumbersKey(), identityv1.NumberValue(21), ""),
 		absent("revoked delegation key is not absent", c.prove(identityv1.StoreKey, revokedKey), revokedKey, proof.ReasonNotNonExistence),
 		member("empty value has no membership proof", c.prove(identityv1.StoreKey, revokedKey), revokedKey, []byte{}, proof.ReasonEmptyValue),
 		member("value changed", echoOps, echoKey, changedData, proof.ReasonValueNotProven),
@@ -284,6 +285,33 @@ func build(t *testing.T) Vectors {
 	foreignLeaf := *genuine.Left
 	foreignLeaf.Value = echo
 
+	// deep to ten sam dowód istnienia ze ścieżką wydłużoną powtórzeniem ostatniej operacji do
+	// MaxDepth+1.
+	deep := func(shallow *ics23.ExistenceProof) *ics23.ExistenceProof {
+		copied := *shallow
+		copied.Path = append([]*ics23.InnerOp(nil), shallow.Path...)
+		for len(copied.Path) <= proof.MaxDepth {
+			copied.Path = append(copied.Path, shallow.Path[len(shallow.Path)-1])
+		}
+
+		return &copied
+	}
+	storeOps := func(ops []Op, commitment *ics23.CommitmentProof) []Op {
+		data, err := commitment.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		copied := append([]Op(nil), ops...)
+		copied[1].Data = hex.EncodeToString(data)
+
+		return copied
+	}
+	var stores ics23.CommitmentProof
+	if err := stores.Unmarshal(unhex(t, echoOps[1].Data)); err != nil {
+		t.Fatal(err)
+	}
+
 	cases = append(cases,
 		absent("absence between neighbours that are not adjacent",
 			encode(t, notRevokedOps, nonexist(notRevokedKey, exist(nameKey), genuine.Right)), notRevokedKey, proof.ReasonAbsenceNotProven),
@@ -301,6 +329,13 @@ func build(t *testing.T) Vectors {
 			encode(t, echoOps, nonexist(echoKey, exist(identityv1.IdentityKey(5)), exist(identityv1.IdentityKey(8)))), echoKey, proof.ReasonAbsenceNotProven),
 		absent("absence with the value of another leaf",
 			encode(t, notRevokedOps, nonexist(notRevokedKey, &foreignLeaf, genuine.Right)), notRevokedKey, proof.ReasonStoreNotInRoot),
+		// Ścieżki dłuższe niż limit głębokości (przegląd K12, Ś2): odrzucone przed liczeniem skrótów.
+		member("key proof deeper than the depth limit",
+			encode(t, echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: deep(exist(echoKey))}}), echoKey, echo, proof.ReasonTooDeep),
+		absent("absence with a neighbour deeper than the depth limit",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, deep(genuine.Left), genuine.Right)), notRevokedKey, proof.ReasonTooDeep),
+		member("store proof deeper than the depth limit",
+			storeOps(echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: deep(stores.GetExist())}}), echoKey, echo, proof.ReasonTooDeep),
 	)
 
 	return Vectors{
