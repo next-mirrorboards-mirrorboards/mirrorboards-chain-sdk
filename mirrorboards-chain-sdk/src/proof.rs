@@ -8,9 +8,8 @@
 //! `proof`); obie implementacje czytają wektory `testdata/proof/vectors.json`.
 
 use ics23::commitment_proof::Proof;
-use ics23::{CommitmentProof, HostFunctionsProvider};
+use ics23::{CommitmentProof, HostFunctionsManager as Hashes};
 use prost::Message;
-use sha2::{Digest, Sha256, Sha512, Sha512_256};
 
 /// Dowód klucza w drzewie IAVL magazynu.
 pub const OP_IAVL: &str = "ics23:iavl";
@@ -160,52 +159,4 @@ fn open(
 
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
     CommitmentProof::decode(data).map_err(|error| invalid(error.to_string()))
-}
-
-/// Funkcje skrótu dla ics23. Drzewa IAVL i magazynów liczą tylko SHA-256, a ics23 sprawdza
-/// operacje dowodu ze specyfikacją, zanim cokolwiek policzy. Skróty, których łańcuch nie używa
-/// (Keccak, BLAKE), są zastąpione SHA-2 z własnym przedrostkiem: nie są im równe, więc dowód,
-/// który by ich użył, nie zgodzi się z żadnym korzeniem, a nie przestają być odporne na kolizje.
-struct Hashes;
-
-fn substitute<D: Digest>(name: &[u8], message: &[u8]) -> sha2::digest::Output<D> {
-    D::new()
-        .chain_update(b"mirrorboards-chain-sdk unsupported ")
-        .chain_update(name)
-        .chain_update(message)
-        .finalize()
-}
-
-impl HostFunctionsProvider for Hashes {
-    fn sha2_256(message: &[u8]) -> [u8; 32] {
-        Sha256::digest(message).into()
-    }
-
-    fn sha2_512(message: &[u8]) -> [u8; 64] {
-        Sha512::digest(message).into()
-    }
-
-    fn sha2_512_truncated(message: &[u8]) -> [u8; 32] {
-        Sha512_256::digest(message).into()
-    }
-
-    fn keccak_256(message: &[u8]) -> [u8; 32] {
-        substitute::<Sha256>(b"keccak-256", message).into()
-    }
-
-    fn ripemd160(message: &[u8]) -> [u8; 20] {
-        ripemd::Ripemd160::digest(message).into()
-    }
-
-    fn blake2b_512(message: &[u8]) -> [u8; 64] {
-        substitute::<Sha512>(b"blake2b-512", message).into()
-    }
-
-    fn blake2s_256(message: &[u8]) -> [u8; 32] {
-        substitute::<Sha256>(b"blake2s-256", message).into()
-    }
-
-    fn blake3(message: &[u8]) -> [u8; 32] {
-        substitute::<Sha256>(b"blake3", message).into()
-    }
 }
