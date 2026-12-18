@@ -114,7 +114,8 @@
       ],
       "key": "030000000000000007030303030303030303030303030303030303030303030303030303030303030303",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "not_non_existence"
     },
     {
       "name": "empty value has no membership proof",
@@ -133,7 +134,8 @@
       ],
       "key": "030000000000000007030303030303030303030303030303030303030303030303030303030303030303",
       "value": "",
-      "valid": false
+      "valid": false,
+      "reason": "empty_value"
     },
     {
       "name": "value changed",
@@ -152,7 +154,8 @@
       ],
       "key": "010000000000000007",
       "value": "0807120a6d616e69612f6563686f18052221040404040404040404040404040404040404040404040404040404040404040404",
-      "valid": false
+      "valid": false,
+      "reason": "value_not_proven"
     },
     {
       "name": "another number with the same proof",
@@ -171,7 +174,8 @@
       ],
       "key": "010000000000000008",
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
-      "valid": false
+      "valid": false,
+      "reason": "value_not_proven"
     },
     {
       "name": "present entry is not absent",
@@ -190,7 +194,8 @@
       ],
       "key": "010000000000000007",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "not_non_existence"
     },
     {
       "name": "absence proof of another key",
@@ -209,7 +214,8 @@
       ],
       "key": "030000000000000007030303030303030303030303030303030303030303030303030303030303030303",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "absence proof is no membership proof",
@@ -228,7 +234,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": "01",
-      "valid": false
+      "valid": false,
+      "reason": "not_existence"
     },
     {
       "name": "proof from another store",
@@ -247,7 +254,8 @@
       ],
       "key": "6163636f756e742d32",
       "value": "62616c616e63652d32",
-      "valid": false
+      "valid": false,
+      "reason": "store_not_in_root"
     },
     {
       "name": "operations swapped",
@@ -266,7 +274,8 @@
       ],
       "key": "010000000000000007",
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
-      "valid": false
+      "valid": false,
+      "reason": "key_operation"
     },
     {
       "name": "store operation missing",
@@ -280,7 +289,8 @@
       ],
       "key": "010000000000000007",
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
-      "valid": false
+      "valid": false,
+      "reason": "operation_count"
     },
     {
       "name": "truncated key proof",
@@ -299,7 +309,8 @@
       ],
       "key": "010000000000000007",
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
-      "valid": false
+      "valid": false,
+      "reason": "undecodable"
     },
     {
       "name": "root of an older height",
@@ -318,7 +329,8 @@
       ],
       "key": "010000000000000007",
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
-      "valid": false
+      "valid": false,
+      "reason": "store_not_in_root"
     },
     {
       "name": "absence between neighbours that are not adjacent",
@@ -337,7 +349,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "absence with only the left neighbour",
@@ -356,7 +369,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "absence with only the right neighbour",
@@ -375,7 +389,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "absence with the key as its own neighbour",
@@ -394,7 +409,8 @@
       ],
       "key": "010000000000000007",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "true absence in a batch proof, a shape that is not accepted",
@@ -413,7 +429,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "not_non_existence"
     },
     {
       "name": "absence of an entry between its neighbours",
@@ -432,7 +449,8 @@
       ],
       "key": "010000000000000007",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "absence_not_proven"
     },
     {
       "name": "absence with the value of another leaf",
@@ -451,7 +469,8 @@
       ],
       "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
       "value": null,
-      "valid": false
+      "valid": false,
+      "reason": "store_not_in_root"
     }
   ]
 }

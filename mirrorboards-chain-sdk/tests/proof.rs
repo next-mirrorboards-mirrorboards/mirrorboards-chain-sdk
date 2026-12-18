@@ -23,6 +23,8 @@ struct Case {
     key: String,
     value: Option<String>,
     valid: bool,
+    /// Powód odrzucenia; nie ma go przy dowodzie, który przechodzi.
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +81,12 @@ fn verify_follows_the_vectors() {
             "{}: {:?}",
             case.name,
             result.err()
+        );
+        assert_eq!(
+            result.err().map(|invalid| invalid.reason.as_str()),
+            case.reason.as_deref(),
+            "{}: the reason of the refusal",
+            case.name
         );
     }
 }

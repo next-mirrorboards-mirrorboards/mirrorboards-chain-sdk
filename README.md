@@ -135,7 +135,10 @@ Dowód to dwie operacje z zapytania ABCI z `prove=true` (`/store/identity/key`):
 (klucz w drzewie magazynu) i `ics23:simple` (magazyn w drzewie łańcucha). `proof` w Go i Rust
 przyjmuje tylko tę postać i sprawdza ją względem AppHash; dowód z wysokości H sprawdza się
 korzeniem z nagłówka H+1. Wektory `testdata/proof/vectors.json` to prawdziwe dowody magazynu
-Cosmos SDK (rootmulti z IAVL) i ich przeróbki, które trzeba odrzucić:
+Cosmos SDK (rootmulti z IAVL) i ich przeróbki, które trzeba odrzucić, każda z powodem
+odrzucenia (`reason`, np. `absence_not_proven`). Zbiór powodów jest zamknięty i ten sam w Go
+(`proof.Reason`) i w Rust (`proof::Reason`); oba języki muszą odrzucić przeróbkę z tym samym
+powodem, więc zmiana, która odrzuca ją z innego powodu, nie przejdzie po cichu:
 
 ```
 go test -run TestProofVectors ./proof -update   # zapisuje wektory

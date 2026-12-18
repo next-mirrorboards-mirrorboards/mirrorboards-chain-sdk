@@ -44,6 +44,8 @@ type Case struct {
 	Key   string  `json:"key"`
 	Value *string `json:"value"`
 	Valid bool    `json:"valid"`
+	// Reason to powód odrzucenia (proof.Reason); pusty przy dowodzie, który przechodzi.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Op to operacja dowodu w wektorach, z kluczem i danymi w hex.
@@ -229,11 +231,12 @@ func build(t *testing.T) Vectors {
 		t.Fatal(err)
 	}
 
-	member := func(name string, ops []Op, key, data []byte, valid bool) Case {
-		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Value: value(data), Valid: valid}
+	// reason "" to dowód, który przechodzi; inny to powód, z którym dowód musi zostać odrzucony.
+	member := func(name string, ops []Op, key, data []byte, reason proof.Reason) Case {
+		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Value: value(data), Valid: reason == "", Reason: string(reason)}
 	}
-	absent := func(name string, ops []Op, key []byte, valid bool) Case {
-		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Valid: valid}
+	absent := func(name string, ops []Op, key []byte, reason proof.Reason) Case {
+		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Valid: reason == "", Reason: string(reason)}
 	}
 	relabel := func(ops []Op, index int, key []byte) []Op {
 		copied := append([]Op(nil), ops...)
@@ -243,25 +246,25 @@ func build(t *testing.T) Vectors {
 	}
 
 	cases := []Case{
-		member("identity by number", echoOps, echoKey, echo, true),
-		member("number by name", c.prove(identityv1.StoreKey, nameKey), nameKey, identityv1.NumberValue(7), true),
-		absent("delegation key not revoked", notRevokedOps, notRevokedKey, true),
-		absent("unknown name", c.prove(identityv1.StoreKey, identityv1.NameKey("mania/nope")), identityv1.NameKey("mania/nope"), true),
-		member("revoked delegation key", c.prove(identityv1.StoreKey, revokedKey), revokedKey, identityv1.RevokedValue(), true),
-		absent("revoked delegation key is not absent", c.prove(identityv1.StoreKey, revokedKey), revokedKey, false),
-		member("empty value has no membership proof", c.prove(identityv1.StoreKey, revokedKey), revokedKey, []byte{}, false),
-		member("value changed", echoOps, echoKey, changedData, false),
-		member("another number with the same proof", relabel(echoOps, 0, identityv1.IdentityKey(8)), identityv1.IdentityKey(8), echo, false),
-		absent("present entry is not absent", echoOps, echoKey, false),
-		absent("absence proof of another key", relabel(notRevokedOps, 0, revokedKey), revokedKey, false),
-		member("absence proof is no membership proof", notRevokedOps, notRevokedKey, []byte{1}, false),
-		member("proof from another store", relabel(accountOps, 1, []byte(identityv1.StoreKey)), []byte("account-2"), []byte("balance-2"), false),
-		member("operations swapped", []Op{echoOps[1], echoOps[0]}, echoKey, echo, false),
-		member("store operation missing", echoOps[:1], echoKey, echo, false),
-		member("truncated key proof", []Op{{Type: echoOps[0].Type, Key: echoOps[0].Key, Data: echoOps[0].Data[:len(echoOps[0].Data)/4*2]}, echoOps[1]}, echoKey, echo, false),
+		member("identity by number", echoOps, echoKey, echo, ""),
+		member("number by name", c.prove(identityv1.StoreKey, nameKey), nameKey, identityv1.NumberValue(7), ""),
+		absent("delegation key not revoked", notRevokedOps, notRevokedKey, ""),
+		absent("unknown name", c.prove(identityv1.StoreKey, identityv1.NameKey("mania/nope")), identityv1.NameKey("mania/nope"), ""),
+		member("revoked delegation key", c.prove(identityv1.StoreKey, revokedKey), revokedKey, identityv1.RevokedValue(), ""),
+		absent("revoked delegation key is not absent", c.prove(identityv1.StoreKey, revokedKey), revokedKey, proof.ReasonNotNonExistence),
+		member("empty value has no membership proof", c.prove(identityv1.StoreKey, revokedKey), revokedKey, []byte{}, proof.ReasonEmptyValue),
+		member("value changed", echoOps, echoKey, changedData, proof.ReasonValueNotProven),
+		member("another number with the same proof", relabel(echoOps, 0, identityv1.IdentityKey(8)), identityv1.IdentityKey(8), echo, proof.ReasonValueNotProven),
+		absent("present entry is not absent", echoOps, echoKey, proof.ReasonNotNonExistence),
+		absent("absence proof of another key", relabel(notRevokedOps, 0, revokedKey), revokedKey, proof.ReasonAbsenceNotProven),
+		member("absence proof is no membership proof", notRevokedOps, notRevokedKey, []byte{1}, proof.ReasonNotExistence),
+		member("proof from another store", relabel(accountOps, 1, []byte(identityv1.StoreKey)), []byte("account-2"), []byte("balance-2"), proof.ReasonStoreNotInRoot),
+		member("operations swapped", []Op{echoOps[1], echoOps[0]}, echoKey, echo, proof.ReasonKeyOperation),
+		member("store operation missing", echoOps[:1], echoKey, echo, proof.ReasonOperationCount),
+		member("truncated key proof", []Op{{Type: echoOps[0].Type, Key: echoOps[0].Key, Data: echoOps[0].Data[:len(echoOps[0].Data)/4*2]}, echoOps[1]}, echoKey, echo, proof.ReasonUndecodable),
 	}
 
-	old := member("root of an older height", echoOps, echoKey, echo, false)
+	old := member("root of an older height", echoOps, echoKey, echo, proof.ReasonStoreNotInRoot)
 	old.Root = oldRoot
 	cases = append(cases, old)
 
@@ -283,21 +286,21 @@ func build(t *testing.T) Vectors {
 
 	cases = append(cases,
 		absent("absence between neighbours that are not adjacent",
-			encode(t, notRevokedOps, nonexist(notRevokedKey, exist(nameKey), genuine.Right)), notRevokedKey, false),
+			encode(t, notRevokedOps, nonexist(notRevokedKey, exist(nameKey), genuine.Right)), notRevokedKey, proof.ReasonAbsenceNotProven),
 		absent("absence with only the left neighbour",
-			encode(t, notRevokedOps, nonexist(notRevokedKey, genuine.Left, nil)), notRevokedKey, false),
+			encode(t, notRevokedOps, nonexist(notRevokedKey, genuine.Left, nil)), notRevokedKey, proof.ReasonAbsenceNotProven),
 		absent("absence with only the right neighbour",
-			encode(t, notRevokedOps, nonexist(notRevokedKey, nil, genuine.Right)), notRevokedKey, false),
+			encode(t, notRevokedOps, nonexist(notRevokedKey, nil, genuine.Right)), notRevokedKey, proof.ReasonAbsenceNotProven),
 		absent("absence with the key as its own neighbour",
-			encode(t, echoOps, nonexist(echoKey, exist(echoKey), exist(identityv1.IdentityKey(8)))), echoKey, false),
+			encode(t, echoOps, nonexist(echoKey, exist(echoKey), exist(identityv1.IdentityKey(8)))), echoKey, proof.ReasonAbsenceNotProven),
 		absent("true absence in a batch proof, a shape that is not accepted",
 			encode(t, notRevokedOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Batch{Batch: &ics23.BatchProof{
 				Entries: []*ics23.BatchEntry{{Proof: &ics23.BatchEntry_Nonexist{Nonexist: genuine}}},
-			}}}), notRevokedKey, false),
+			}}}), notRevokedKey, proof.ReasonNotNonExistence),
 		absent("absence of an entry between its neighbours",
-			encode(t, echoOps, nonexist(echoKey, exist(identityv1.IdentityKey(5)), exist(identityv1.IdentityKey(8)))), echoKey, false),
+			encode(t, echoOps, nonexist(echoKey, exist(identityv1.IdentityKey(5)), exist(identityv1.IdentityKey(8)))), echoKey, proof.ReasonAbsenceNotProven),
 		absent("absence with the value of another leaf",
-			encode(t, notRevokedOps, nonexist(notRevokedKey, &foreignLeaf, genuine.Right)), notRevokedKey, false),
+			encode(t, notRevokedOps, nonexist(notRevokedKey, &foreignLeaf, genuine.Right)), notRevokedKey, proof.ReasonStoreNotInRoot),
 	)
 
 	return Vectors{
@@ -358,8 +361,12 @@ func TestVerifyFollowsTheVectors(t *testing.T) {
 				t.Fatalf("refused: %v", err)
 			}
 
-			if !c.Valid && !errors.Is(err, proof.ErrInvalidProof) {
-				t.Fatalf("err = %v, want %v", err, proof.ErrInvalidProof)
+			if !c.Valid && (!errors.Is(err, proof.ErrInvalidProof) || string(proof.ReasonOf(err)) != c.Reason) {
+				t.Fatalf("err = %v (%s), want %v with %s", err, proof.ReasonOf(err), proof.ErrInvalidProof, c.Reason)
+			}
+
+			if c.Valid != (c.Reason == "") {
+				t.Fatalf("valid %v with the reason %q", c.Valid, c.Reason)
 			}
 		})
 	}

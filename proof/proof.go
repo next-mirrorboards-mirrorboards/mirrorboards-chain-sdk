@@ -25,8 +25,67 @@ const (
 	OpSimple = "ics23:simple"
 )
 
-// ErrInvalidProof mówi, że dowód nie dowodzi tego, o co pytano.
+// ErrInvalidProof mówi, że dowód nie dowodzi tego, o co pytano; błąd odrzucenia to
+// *InvalidProofError z powodem.
 var ErrInvalidProof = errors.New("invalid proof")
+
+// Reason to powód odrzucenia dowodu: zamknięty zbiór, ten sam w Go i w Rust, zapisany
+// w wektorach dowodów.
+type Reason string
+
+const (
+	// ReasonEmptyValue: pusta wartość nie ma dowodu obecności.
+	ReasonEmptyValue Reason = "empty_value"
+	// ReasonEmptyRoot: pusty korzeń.
+	ReasonEmptyRoot Reason = "empty_root"
+	// ReasonOperationCount: nie dwie operacje.
+	ReasonOperationCount Reason = "operation_count"
+	// ReasonKeyOperation: pierwsza operacja nie jest dowodem IAVL pytanego klucza.
+	ReasonKeyOperation Reason = "key_operation"
+	// ReasonStoreOperation: druga operacja nie jest dowodem pytanego magazynu.
+	ReasonStoreOperation Reason = "store_operation"
+	// ReasonUndecodable: dane operacji nie są dowodem ICS23.
+	ReasonUndecodable Reason = "undecodable"
+	// ReasonNotExistence: dowód klucza przy obecności nie jest dowodem istnienia.
+	ReasonNotExistence Reason = "not_existence"
+	// ReasonNotNonExistence: dowód klucza przy nieobecności nie jest dowodem nieistnienia.
+	ReasonNotNonExistence Reason = "not_non_existence"
+	// ReasonStoreNotExistence: dowód magazynu nie jest dowodem istnienia.
+	ReasonStoreNotExistence Reason = "store_not_existence"
+	// ReasonStoreRoot: z dowodu klucza nie da się policzyć korzenia magazynu.
+	ReasonStoreRoot Reason = "store_root"
+	// ReasonStoreNotInRoot: korzeń magazynu nie należy do korzenia łańcucha.
+	ReasonStoreNotInRoot Reason = "store_not_in_root"
+	// ReasonValueNotProven: dowód nie dowodzi wartości klucza.
+	ReasonValueNotProven Reason = "value_not_proven"
+	// ReasonAbsenceNotProven: dowód nie dowodzi nieobecności klucza.
+	ReasonAbsenceNotProven Reason = "absence_not_proven"
+)
+
+// InvalidProofError to odrzucenie dowodu z powodem.
+type InvalidProofError struct {
+	Reason Reason
+	Detail string
+}
+
+func (e *InvalidProofError) Error() string { return "invalid proof: " + e.Detail }
+
+// Is mówi, że odrzucenie to ErrInvalidProof.
+func (e *InvalidProofError) Is(target error) bool { return target == ErrInvalidProof }
+
+func invalid(reason Reason, format string, args ...any) error {
+	return &InvalidProofError{Reason: reason, Detail: fmt.Sprintf(format, args...)}
+}
+
+// ReasonOf zwraca powód odrzucenia dowodu; pusty, gdy err nim nie jest.
+func ReasonOf(err error) Reason {
+	var invalid *InvalidProofError
+	if errors.As(err, &invalid) {
+		return invalid.Reason
+	}
+
+	return ""
+}
 
 // Op to jedna operacja dowodu: rodzaj, klucz i zakodowany CommitmentProof ICS23.
 type Op struct {
@@ -40,7 +99,7 @@ type Op struct {
 // nieobecności innego klucza albo wcale.
 func VerifyMembership(root []byte, store string, ops []Op, key, value []byte) error {
 	if len(value) == 0 {
-		return fmt.Errorf("%w: an empty value has no membership proof", ErrInvalidProof)
+		return invalid(ReasonEmptyValue, "an empty value has no membership proof")
 	}
 
 	leaf, storeRoot, err := open(root, store, ops, key, true)
@@ -49,7 +108,7 @@ func VerifyMembership(root []byte, store string, ops []Op, key, value []byte) er
 	}
 
 	if !ics23.VerifyMembership(ics23.IavlSpec, storeRoot, leaf, key, value) {
-		return fmt.Errorf("%w: key %x does not hold the value in store %q", ErrInvalidProof, key, store)
+		return invalid(ReasonValueNotProven, "key %x does not hold the value in store %q", key, store)
 	}
 
 	return nil
@@ -63,7 +122,7 @@ func VerifyNonMembership(root []byte, store string, ops []Op, key []byte) error 
 	}
 
 	if !ics23.VerifyNonMembership(ics23.IavlSpec, storeRoot, leaf, key) {
-		return fmt.Errorf("%w: key %x is not proven absent from store %q", ErrInvalidProof, key, store)
+		return invalid(ReasonAbsenceNotProven, "key %x is not proven absent from store %q", key, store)
 	}
 
 	return nil
@@ -76,19 +135,19 @@ func VerifyNonMembership(root []byte, store string, ops []Op, key []byte) error 
 // magazynu.
 func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.CommitmentProof, []byte, error) {
 	if len(root) == 0 {
-		return nil, nil, fmt.Errorf("%w: empty root", ErrInvalidProof)
+		return nil, nil, invalid(ReasonEmptyRoot, "empty root")
 	}
 
 	if len(ops) != 2 {
-		return nil, nil, fmt.Errorf("%w: %d operations, want %s and %s", ErrInvalidProof, len(ops), OpIAVL, OpSimple)
+		return nil, nil, invalid(ReasonOperationCount, "%d operations, want %s and %s", len(ops), OpIAVL, OpSimple)
 	}
 
 	if ops[0].Type != OpIAVL || !bytes.Equal(ops[0].Key, key) {
-		return nil, nil, fmt.Errorf("%w: first operation is %s for %x, want %s for %x", ErrInvalidProof, ops[0].Type, ops[0].Key, OpIAVL, key)
+		return nil, nil, invalid(ReasonKeyOperation, "first operation is %s for %x, want %s for %x", ops[0].Type, ops[0].Key, OpIAVL, key)
 	}
 
 	if ops[1].Type != OpSimple || string(ops[1].Key) != store {
-		return nil, nil, fmt.Errorf("%w: second operation is %s for %q, want %s for %q", ErrInvalidProof, ops[1].Type, ops[1].Key, OpSimple, store)
+		return nil, nil, invalid(ReasonStoreOperation, "second operation is %s for %q, want %s for %q", ops[1].Type, ops[1].Key, OpSimple, store)
 	}
 
 	leaf, err := decode(ops[0].Data)
@@ -102,24 +161,24 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 	}
 
 	if member && leaf.GetExist() == nil {
-		return nil, nil, fmt.Errorf("%w: the key proof is not an existence proof", ErrInvalidProof)
+		return nil, nil, invalid(ReasonNotExistence, "the key proof is not an existence proof")
 	}
 
 	if !member && leaf.GetNonexist() == nil {
-		return nil, nil, fmt.Errorf("%w: the key proof is not a non-existence proof", ErrInvalidProof)
+		return nil, nil, invalid(ReasonNotNonExistence, "the key proof is not a non-existence proof")
 	}
 
 	if stores.GetExist() == nil {
-		return nil, nil, fmt.Errorf("%w: the store proof is not an existence proof", ErrInvalidProof)
+		return nil, nil, invalid(ReasonStoreNotExistence, "the store proof is not an existence proof")
 	}
 
 	storeRoot, err := leaf.Calculate()
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: store root: %v", ErrInvalidProof, err)
+		return nil, nil, invalid(ReasonStoreRoot, "store root: %v", err)
 	}
 
 	if !ics23.VerifyMembership(ics23.TendermintSpec, root, stores, []byte(store), storeRoot) {
-		return nil, nil, fmt.Errorf("%w: store %q with root %x is not in the chain root %x", ErrInvalidProof, store, storeRoot, root)
+		return nil, nil, invalid(ReasonStoreNotInRoot, "store %q with root %x is not in the chain root %x", store, storeRoot, root)
 	}
 
 	return leaf, storeRoot, nil
@@ -128,7 +187,7 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 func decode(data []byte) (*ics23.CommitmentProof, error) {
 	var proof ics23.CommitmentProof
 	if err := proof.Unmarshal(data); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidProof, err)
+		return nil, invalid(ReasonUndecodable, "%v", err)
 	}
 
 	return &proof, nil

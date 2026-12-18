@@ -24,13 +24,72 @@ pub struct Op {
     pub data: Vec<u8>,
 }
 
-/// Dowód nie dowodzi tego, o co pytano.
+/// Dowód nie dowodzi tego, o co pytano: powód i opis.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("invalid proof: {0}")]
-pub struct InvalidProof(String);
+#[error("invalid proof: {detail}")]
+pub struct InvalidProof {
+    pub reason: Reason,
+    pub detail: String,
+}
 
-fn invalid(reason: impl Into<String>) -> InvalidProof {
-    InvalidProof(reason.into())
+/// Powód odrzucenia dowodu: zamknięty zbiór, ten sam w Go (`proof.Reason`) i w Rust, zapisany
+/// w wektorach dowodów.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Pusta wartość nie ma dowodu obecności.
+    EmptyValue,
+    /// Pusty korzeń.
+    EmptyRoot,
+    /// Nie dwie operacje.
+    OperationCount,
+    /// Pierwsza operacja nie jest dowodem IAVL pytanego klucza.
+    KeyOperation,
+    /// Druga operacja nie jest dowodem pytanego magazynu.
+    StoreOperation,
+    /// Dane operacji nie są dowodem ICS23.
+    Undecodable,
+    /// Dowód klucza przy obecności nie jest dowodem istnienia.
+    NotExistence,
+    /// Dowód klucza przy nieobecności nie jest dowodem nieistnienia.
+    NotNonExistence,
+    /// Dowód magazynu nie jest dowodem istnienia.
+    StoreNotExistence,
+    /// Z dowodu klucza nie da się policzyć korzenia magazynu.
+    StoreRoot,
+    /// Korzeń magazynu nie należy do korzenia łańcucha.
+    StoreNotInRoot,
+    /// Dowód nie dowodzi wartości klucza.
+    ValueNotProven,
+    /// Dowód nie dowodzi nieobecności klucza.
+    AbsenceNotProven,
+}
+
+impl Reason {
+    /// Nazwa powodu, jak w Go i w wektorach.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::EmptyValue => "empty_value",
+            Reason::EmptyRoot => "empty_root",
+            Reason::OperationCount => "operation_count",
+            Reason::KeyOperation => "key_operation",
+            Reason::StoreOperation => "store_operation",
+            Reason::Undecodable => "undecodable",
+            Reason::NotExistence => "not_existence",
+            Reason::NotNonExistence => "not_non_existence",
+            Reason::StoreNotExistence => "store_not_existence",
+            Reason::StoreRoot => "store_root",
+            Reason::StoreNotInRoot => "store_not_in_root",
+            Reason::ValueNotProven => "value_not_proven",
+            Reason::AbsenceNotProven => "absence_not_proven",
+        }
+    }
+}
+
+fn invalid(reason: Reason, detail: impl Into<String>) -> InvalidProof {
+    InvalidProof {
+        reason,
+        detail: detail.into(),
+    }
 }
 
 /// Sprawdza, że magazyn `store` łańcucha o korzeniu `root` ma pod kluczem `key` wartość
@@ -43,16 +102,22 @@ pub fn verify_membership(
     value: &[u8],
 ) -> Result<(), InvalidProof> {
     if value.is_empty() {
-        return Err(invalid("an empty value has no membership proof"));
+        return Err(invalid(
+            Reason::EmptyValue,
+            "an empty value has no membership proof",
+        ));
     }
 
     let (leaf, store_root) = open(root, store, ops, key, true)?;
 
     if !ics23::verify_membership::<Hashes>(&leaf, &ics23::iavl_spec(), &store_root, key, value) {
-        return Err(invalid(format!(
-            "key {} does not hold the value in store {store:?}",
-            hex::encode(key)
-        )));
+        return Err(invalid(
+            Reason::ValueNotProven,
+            format!(
+                "key {} does not hold the value in store {store:?}",
+                hex::encode(key)
+            ),
+        ));
     }
 
     Ok(())
@@ -68,10 +133,13 @@ pub fn verify_non_membership(
     let (leaf, store_root) = open(root, store, ops, key, false)?;
 
     if !ics23::verify_non_membership::<Hashes>(&leaf, &ics23::iavl_spec(), &store_root, key) {
-        return Err(invalid(format!(
-            "key {} is not proven absent from store {store:?}",
-            hex::encode(key)
-        )));
+        return Err(invalid(
+            Reason::AbsenceNotProven,
+            format!(
+                "key {} is not proven absent from store {store:?}",
+                hex::encode(key)
+            ),
+        ));
     }
 
     Ok(())
@@ -90,31 +158,37 @@ fn open(
     member: bool,
 ) -> Result<(CommitmentProof, Vec<u8>), InvalidProof> {
     if root.is_empty() {
-        return Err(invalid("empty root"));
+        return Err(invalid(Reason::EmptyRoot, "empty root"));
     }
 
     let [leaf_op, store_op] = ops else {
-        return Err(invalid(format!(
-            "{} operations, want {OP_IAVL} and {OP_SIMPLE}",
-            ops.len()
-        )));
+        return Err(invalid(
+            Reason::OperationCount,
+            format!("{} operations, want {OP_IAVL} and {OP_SIMPLE}", ops.len()),
+        ));
     };
 
     if leaf_op.kind != OP_IAVL || leaf_op.key != key {
-        return Err(invalid(format!(
-            "first operation is {} for {}, want {OP_IAVL} for {}",
-            leaf_op.kind,
-            hex::encode(&leaf_op.key),
-            hex::encode(key)
-        )));
+        return Err(invalid(
+            Reason::KeyOperation,
+            format!(
+                "first operation is {} for {}, want {OP_IAVL} for {}",
+                leaf_op.kind,
+                hex::encode(&leaf_op.key),
+                hex::encode(key)
+            ),
+        ));
     }
 
     if store_op.kind != OP_SIMPLE || store_op.key != store.as_bytes() {
-        return Err(invalid(format!(
-            "second operation is {} for {:?}, want {OP_SIMPLE} for {store:?}",
-            store_op.kind,
-            String::from_utf8_lossy(&store_op.key)
-        )));
+        return Err(invalid(
+            Reason::StoreOperation,
+            format!(
+                "second operation is {} for {:?}, want {OP_SIMPLE} for {store:?}",
+                store_op.kind,
+                String::from_utf8_lossy(&store_op.key)
+            ),
+        ));
     }
 
     let leaf = decode(&leaf_op.data)?;
@@ -128,17 +202,30 @@ fn open(
             .left
             .as_ref()
             .or(nonexist.right.as_ref())
-            .ok_or_else(|| invalid("non-existence proof without neighbours"))?,
-        (_, true) => return Err(invalid("the key proof is not an existence proof")),
-        (_, false) => return Err(invalid("the key proof is not a non-existence proof")),
+            .ok_or_else(|| invalid(Reason::StoreRoot, "non-existence proof without neighbours"))?,
+        (_, true) => {
+            return Err(invalid(
+                Reason::NotExistence,
+                "the key proof is not an existence proof",
+            ));
+        }
+        (_, false) => {
+            return Err(invalid(
+                Reason::NotNonExistence,
+                "the key proof is not a non-existence proof",
+            ));
+        }
     };
 
     if !matches!(stores.proof, Some(Proof::Exist(_))) {
-        return Err(invalid("the store proof is not an existence proof"));
+        return Err(invalid(
+            Reason::StoreNotExistence,
+            "the store proof is not an existence proof",
+        ));
     }
 
     let store_root = ics23::calculate_existence_root::<Hashes>(existence)
-        .map_err(|error| invalid(format!("store root: {error}")))?;
+        .map_err(|error| invalid(Reason::StoreRoot, format!("store root: {error}")))?;
 
     if !ics23::verify_membership::<Hashes>(
         &stores,
@@ -147,16 +234,19 @@ fn open(
         store.as_bytes(),
         &store_root,
     ) {
-        return Err(invalid(format!(
-            "store {store:?} with root {} is not in the chain root {}",
-            hex::encode(&store_root),
-            hex::encode(root)
-        )));
+        return Err(invalid(
+            Reason::StoreNotInRoot,
+            format!(
+                "store {store:?} with root {} is not in the chain root {}",
+                hex::encode(&store_root),
+                hex::encode(root)
+            ),
+        ));
     }
 
     Ok((leaf, store_root))
 }
 
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
-    CommitmentProof::decode(data).map_err(|error| invalid(error.to_string()))
+    CommitmentProof::decode(data).map_err(|error| invalid(Reason::Undecodable, error.to_string()))
 }
