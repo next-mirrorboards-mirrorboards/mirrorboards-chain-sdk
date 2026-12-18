@@ -65,6 +65,15 @@ pub struct Proven {
     pub ops: Vec<Op>,
 }
 
+/// Wpis magazynu na najnowszej wysokości, bez dowodu, z wysokością stanu, z której pochodzi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Latest {
+    /// Wysokość stanu.
+    pub height: i64,
+    /// Wartość wpisu; pusta, gdy klucza nie ma.
+    pub value: Vec<u8>,
+}
+
 /// Transakcja w bloku.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Included {
@@ -271,6 +280,40 @@ where
         Ok(Proven {
             value: response.value,
             ops,
+        })
+    }
+
+    /// Wpis pod kluczem `key` magazynu `store` na najnowszej wysokości węzła, z tą wysokością
+    /// (zapytanie ABCI bez dowodu). Odpowiedź z innym kluczem albo bez wysokości to błąd.
+    pub async fn latest(&self, store: &str, key: &[u8]) -> Result<Latest, ChainError> {
+        let request = ABCIQueryRequest {
+            data: key.to_vec(),
+            path: format!("/store/{store}/key"),
+            ..Default::default()
+        };
+        let response = self.node.abci_query(request).await?.into_owned();
+
+        if response.code != 0 {
+            return Err(ChainError::Refused {
+                codespace: response.codespace,
+                code: response.code,
+                log: response.log,
+            });
+        }
+
+        if response.height <= 0 {
+            return Err(ChainError::Unreadable(
+                "an entry without the height of its state",
+            ));
+        }
+
+        if response.key != key {
+            return Err(ChainError::Unreadable("an entry of another key than asked"));
+        }
+
+        Ok(Latest {
+            height: response.height,
+            value: response.value,
         })
     }
 

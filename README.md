@@ -147,6 +147,9 @@ go test -run TestProofVectors ./proof -update   # zapisuje wektory
 Klient Rust pobiera wpis z dowodem przez `cosmos.base.tendermint.v1beta1.Service/ABCIQuery`
 węzła (`Chain::proven(store, key, height)`): odrzuca odpowiedź z inną wysokością albo innym
 kluczem niż pytany, a dowodu nie sprawdza; to robi `proof` korzeniem z nagłówka `height + 1`.
+`Chain::latest(store, key)` to to samo zapytanie bez dowodu na najnowszej wysokości węzła:
+oddaje wpis z wysokością stanu, z której pochodzi (np. `x` zapisuje, od której wysokości łańcuch
+pokazuje tożsamość).
 
 ## Kod Go z proto
 
