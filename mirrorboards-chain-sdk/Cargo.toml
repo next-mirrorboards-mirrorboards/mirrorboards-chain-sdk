@@ -14,7 +14,9 @@ buffa-types = { workspace = true, features = ["json"] }
 connectrpc = { workspace = true }
 hex = { workspace = true }
 http-body = { workspace = true }
+ics23 = { workspace = true }
 k256 = { workspace = true }
+prost = { workspace = true }
 ripemd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

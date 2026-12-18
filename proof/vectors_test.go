@@ -1,0 +1,303 @@
+package proof_test
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"cosmossdk.io/log"
+	"cosmossdk.io/store/metrics"
+	"cosmossdk.io/store/rootmulti"
+	storetypes "cosmossdk.io/store/types"
+	dbm "github.com/cosmos/cosmos-db"
+
+	identityv1 "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1"
+	"github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/proof"
+)
+
+// update przepisuje testdata/proof/vectors.json: go test -run TestProofVectors -update.
+var update = flag.Bool("update", false, "write testdata/proof/vectors.json")
+
+const vectorsPath = "../testdata/proof/vectors.json"
+
+// Vectors to wektory dowodów: prawdziwe dowody magazynu Cosmos SDK (rootmulti z IAVL), jakie
+// oddaje zapytanie ABCI z prove=true, i ich przeróbki, które muszą zostać odrzucone.
+type Vectors struct {
+	Description string `json:"description"`
+	Store       string `json:"store"`
+	Cases       []Case `json:"cases"`
+}
+
+// Case to jeden przypadek: sprawdzenie obecności (value) albo nieobecności (value null) klucza
+// key w magazynie store względem korzenia root dowodem ops.
+type Case struct {
+	Name  string  `json:"name"`
+	Root  string  `json:"root"`
+	Ops   []Op    `json:"ops"`
+	Key   string  `json:"key"`
+	Value *string `json:"value"`
+	Valid bool    `json:"valid"`
+}
+
+// Op to operacja dowodu w wektorach, z kluczem i danymi w hex.
+type Op struct {
+	Type string `json:"type"`
+	Key  string `json:"key"`
+	Data string `json:"data"`
+}
+
+func (c Case) ops(t *testing.T) []proof.Op {
+	ops := make([]proof.Op, 0, len(c.Ops))
+	for _, op := range c.Ops {
+		ops = append(ops, proof.Op{Type: op.Type, Key: unhex(t, op.Key), Data: unhex(t, op.Data)})
+	}
+
+	return ops
+}
+
+func (c Case) verify(t *testing.T, store string) error {
+	if c.Value == nil {
+		return proof.VerifyNonMembership(unhex(t, c.Root), store, c.ops(t), unhex(t, c.Key))
+	}
+
+	return proof.VerifyMembership(unhex(t, c.Root), store, c.ops(t), unhex(t, c.Key), unhex(t, *c.Value))
+}
+
+func unhex(t *testing.T, text string) []byte {
+	t.Helper()
+
+	data, err := hex.DecodeString(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+// chain to magazyn łańcucha z magazynem identity i drugim magazynem, jak w węźle.
+type chain struct {
+	t      *testing.T
+	store  *rootmulti.Store
+	keys   map[string]*storetypes.KVStoreKey
+	commit storetypes.CommitID
+}
+
+func newChain(t *testing.T) *chain {
+	c := &chain{
+		t:     t,
+		store: rootmulti.NewStore(dbm.NewMemDB(), log.NewNopLogger(), metrics.NewNoOpMetrics()),
+		keys:  map[string]*storetypes.KVStoreKey{},
+	}
+
+	for _, name := range []string{"acc", identityv1.StoreKey} {
+		c.keys[name] = storetypes.NewKVStoreKey(name)
+		c.store.MountStoreWithDB(c.keys[name], storetypes.StoreTypeIAVL, nil)
+	}
+
+	if err := c.store.LoadLatestVersion(); err != nil {
+		t.Fatal(err)
+	}
+
+	return c
+}
+
+func (c *chain) set(store string, key, value []byte) {
+	c.store.GetKVStore(c.keys[store]).Set(key, value)
+}
+
+// prove pyta magazyn o klucz z dowodem na ostatniej wysokości, jak zapytanie ABCI
+// /store/<magazyn>/key.
+func (c *chain) prove(store string, key []byte) []Op {
+	c.t.Helper()
+
+	response, err := c.store.Query(&storetypes.RequestQuery{
+		Path:   fmt.Sprintf("/%s/key", store),
+		Data:   key,
+		Height: c.commit.Version,
+		Prove:  true,
+	})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+
+	ops := make([]Op, 0, len(response.ProofOps.Ops))
+	for _, op := range response.ProofOps.Ops {
+		ops = append(ops, Op{Type: op.Type, Key: hex.EncodeToString(op.Key), Data: hex.EncodeToString(op.Data)})
+	}
+
+	return ops
+}
+
+func identity(number uint64, name string, owner uint64) identityv1.Identity {
+	return identityv1.Identity{
+		Number: number,
+		Name:   name,
+		Key:    append([]byte{0x02}, bytes.Repeat([]byte{byte(number)}, 32)...),
+		Owner:  owner,
+	}
+}
+
+func value(data []byte) *string {
+	text := hex.EncodeToString(data)
+
+	return &text
+}
+
+// build zakłada łańcuch z tożsamościami w dwóch wysokościach i układa przypadki.
+func build(t *testing.T) Vectors {
+	c := newChain(t)
+
+	put := func(entry identityv1.Identity) []byte {
+		data, err := entry.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c.set(identityv1.StoreKey, identityv1.IdentityKey(entry.Number), data)
+		c.set(identityv1.StoreKey, identityv1.NameKey(entry.Name), identityv1.NumberValue(entry.Number))
+
+		return data
+	}
+
+	for number := uint64(1); number <= 4; number++ {
+		put(identity(number, fmt.Sprintf("name-%d", number), 0))
+	}
+	c.set("acc", []byte("account-1"), []byte("balance-1"))
+	c.commit = c.store.Commit()
+	oldRoot := hex.EncodeToString(c.commit.Hash)
+
+	put(identity(5, "mania", 0))
+	echo := put(identity(7, "mania/echo", 5))
+	for number := uint64(8); number <= 20; number++ {
+		put(identity(number, fmt.Sprintf("name-%d", number), 0))
+	}
+
+	revoked := bytes.Repeat([]byte{0x03}, 33)
+	other := bytes.Repeat([]byte{0x04}, 33)
+	c.set(identityv1.StoreKey, identityv1.RevocationKey(7, revoked), identityv1.RevokedValue())
+	c.set(identityv1.StoreKey, []byte{identityv1.NumbersPrefix}, identityv1.NumberValue(21))
+	c.set("acc", []byte("account-2"), []byte("balance-2"))
+	c.commit = c.store.Commit()
+	root := hex.EncodeToString(c.commit.Hash)
+
+	echoKey := identityv1.IdentityKey(7)
+	echoOps := c.prove(identityv1.StoreKey, echoKey)
+	nameKey := identityv1.NameKey("mania/echo")
+	notRevokedKey := identityv1.RevocationKey(7, other)
+	notRevokedOps := c.prove(identityv1.StoreKey, notRevokedKey)
+	revokedKey := identityv1.RevocationKey(7, revoked)
+	accountOps := c.prove("acc", []byte("account-2"))
+
+	changed := identity(7, "mania/echo", 5)
+	changed.Key = other
+	changedData, err := changed.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	member := func(name string, ops []Op, key, data []byte, valid bool) Case {
+		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Value: value(data), Valid: valid}
+	}
+	absent := func(name string, ops []Op, key []byte, valid bool) Case {
+		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Valid: valid}
+	}
+	relabel := func(ops []Op, index int, key []byte) []Op {
+		copied := append([]Op(nil), ops...)
+		copied[index].Key = hex.EncodeToString(key)
+
+		return copied
+	}
+
+	cases := []Case{
+		member("identity by number", echoOps, echoKey, echo, true),
+		member("number by name", c.prove(identityv1.StoreKey, nameKey), nameKey, identityv1.NumberValue(7), true),
+		absent("delegation key not revoked", notRevokedOps, notRevokedKey, true),
+		absent("unknown name", c.prove(identityv1.StoreKey, identityv1.NameKey("mania/nope")), identityv1.NameKey("mania/nope"), true),
+		member("revoked delegation key", c.prove(identityv1.StoreKey, revokedKey), revokedKey, identityv1.RevokedValue(), true),
+		absent("revoked delegation key is not absent", c.prove(identityv1.StoreKey, revokedKey), revokedKey, false),
+		member("empty value has no membership proof", c.prove(identityv1.StoreKey, revokedKey), revokedKey, []byte{}, false),
+		member("value changed", echoOps, echoKey, changedData, false),
+		member("another number with the same proof", relabel(echoOps, 0, identityv1.IdentityKey(8)), identityv1.IdentityKey(8), echo, false),
+		absent("present entry is not absent", echoOps, echoKey, false),
+		absent("absence proof of another key", relabel(notRevokedOps, 0, revokedKey), revokedKey, false),
+		member("absence proof is no membership proof", notRevokedOps, notRevokedKey, []byte{1}, false),
+		member("proof from another store", relabel(accountOps, 1, []byte(identityv1.StoreKey)), []byte("account-2"), []byte("balance-2"), false),
+		member("operations swapped", []Op{echoOps[1], echoOps[0]}, echoKey, echo, false),
+		member("store operation missing", echoOps[:1], echoKey, echo, false),
+		member("truncated key proof", []Op{{Type: echoOps[0].Type, Key: echoOps[0].Key, Data: echoOps[0].Data[:len(echoOps[0].Data)/4*2]}, echoOps[1]}, echoKey, echo, false),
+	}
+
+	old := member("root of an older height", echoOps, echoKey, echo, false)
+	old.Root = oldRoot
+	cases = append(cases, old)
+
+	return Vectors{
+		Description: "Real proofs of a Cosmos SDK multistore (IAVL) as an ABCI query with prove=true gives them, and changed " +
+			"proofs that must be refused. Written by go test -run TestProofVectors -update in proof.",
+		Store: identityv1.StoreKey,
+		Cases: cases,
+	}
+}
+
+func TestProofVectors(t *testing.T) {
+	vectors := build(t)
+
+	data, err := json.MarshalIndent(vectors, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, '\n')
+
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(vectorsPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(vectorsPath, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stored, err := os.ReadFile(vectorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(stored, data) {
+		t.Fatalf("%s differs from the proofs of the store; run go test -run TestProofVectors -update", vectorsPath)
+	}
+}
+
+func TestVerifyFollowsTheVectors(t *testing.T) {
+	data, err := os.ReadFile(vectorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors Vectors
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(vectors.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+
+	for _, c := range vectors.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			err := c.verify(t, vectors.Store)
+			if c.Valid && err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+
+			if !c.Valid && !errors.Is(err, proof.ErrInvalidProof) {
+				t.Fatalf("err = %v, want %v", err, proof.ErrInvalidProof)
+			}
+		})
+	}
+}

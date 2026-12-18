@@ -11,6 +11,7 @@ Reguły łańcucha Mirrorboards w jednym miejscu, dla Go i Rust, z jednym zestaw
 - `mirrorboards/`: kod Go z proto (gocosmos, `buf.gen.yaml`) i kod obok niego: codec, błędy,
   klucze.
 - `names/`, `services/`: reguły nazw tożsamości i wpisu usługi w Go.
+- `proof/`: sprawdzanie wpisu magazynu z dowodem względem korzenia stanu w Go.
 - `mirrorboards-chain-sdk/`: crate Rust z tymi samymi regułami, z weryfikacją delegacji,
   transakcjami i klientem węzła; typy proto łańcucha i Cosmos SDK generuje z grafu buf
   (`build.rs`, FW-225).
@@ -106,6 +107,28 @@ go test -run TestTxVectors ./mirrorboards/identity/v1 -update   # zapisuje wekto
 `chain` rozmawia z węzłem przez gRPC Cosmos SDK klientami connectrpc nad dowolnym transportem:
 konto, tożsamość po nazwie, wysłanie transakcji (`BROADCAST_MODE_SYNC`) i sprawdzenie, czy
 weszła do bloku. Czekanie między sprawdzeniami należy do wołającego.
+
+## Dowody wpisów tożsamości
+
+Aura trzyma sprawdzone nagłówki Mirrorboards, a strażnik czyta wpisy tożsamości z dowodem
+względem ich korzenia (FW-11). Klucze magazynu `identity` są częścią protokołu i keeper modułu
+bierze je stąd (`mirrorboards/identity/v1/store.go`, w Rust `identity`):
+
+- tożsamość: `0x01 ‖ numer` (8 bajtów big-endian) → `Identity`;
+- nazwa: `0x02 ‖ pełna nazwa` → numer (8 bajtów big-endian);
+- odwołanie delegacji: `0x03 ‖ numer ‖ klucz` → `0x01`; delegacja nieodwołana to dowód
+  nieobecności tego klucza. Wartość nie jest pusta, bo ICS23 nie dowodzi pustych wartości;
+- następny wolny numer: `0x04` → numer.
+
+Dowód to dwie operacje z zapytania ABCI z `prove=true` (`/store/identity/key`): `ics23:iavl`
+(klucz w drzewie magazynu) i `ics23:simple` (magazyn w drzewie łańcucha). `proof` w Go i Rust
+przyjmuje tylko tę postać i sprawdza ją względem AppHash; dowód z wysokości H sprawdza się
+korzeniem z nagłówka H+1. Wektory `testdata/proof/vectors.json` to prawdziwe dowody magazynu
+Cosmos SDK (rootmulti z IAVL) i ich przeróbki, które trzeba odrzucić:
+
+```
+go test -run TestProofVectors ./proof -update   # zapisuje wektory
+```
 
 ## Kod Go z proto
 
