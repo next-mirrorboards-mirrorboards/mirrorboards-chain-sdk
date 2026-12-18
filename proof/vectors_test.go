@@ -16,6 +16,7 @@ import (
 	"cosmossdk.io/store/rootmulti"
 	storetypes "cosmossdk.io/store/types"
 	dbm "github.com/cosmos/cosmos-db"
+	ics23 "github.com/cosmos/ics23/go"
 
 	identityv1 "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1"
 	"github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/proof"
@@ -134,6 +135,33 @@ func (c *chain) prove(store string, key []byte) []Op {
 	return ops
 }
 
+// decode czyta dowód ICS23 klucza (pierwszą operację) z operacji dowodu.
+func decode(t *testing.T, ops []Op) *ics23.CommitmentProof {
+	t.Helper()
+
+	var commitment ics23.CommitmentProof
+	if err := commitment.Unmarshal(unhex(t, ops[0].Data)); err != nil {
+		t.Fatal(err)
+	}
+
+	return &commitment
+}
+
+// encode zwraca operacje dowodu z dowodem ICS23 klucza zastąpionym przez commitment.
+func encode(t *testing.T, ops []Op, commitment *ics23.CommitmentProof) []Op {
+	t.Helper()
+
+	data, err := commitment.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	copied := append([]Op(nil), ops...)
+	copied[0].Data = hex.EncodeToString(data)
+
+	return copied
+}
+
 func identity(number uint64, name string, owner uint64) identityv1.Identity {
 	return identityv1.Identity{
 		Number: number,
@@ -236,6 +264,41 @@ func build(t *testing.T) Vectors {
 	old := member("root of an older height", echoOps, echoKey, echo, false)
 	old.Root = oldRoot
 	cases = append(cases, old)
+
+	// Przerobione dowody nieobecności (przegląd K11): prawdziwe dowody istnienia innych wpisów
+	// złożone w dowód nieobecności, który nie dowodzi, że klucza nie ma, i prawdziwy dowód
+	// nieobecności w kształcie, którego weryfikator nie przyjmuje (partia).
+	exist := func(key []byte) *ics23.ExistenceProof {
+		return decode(t, c.prove(identityv1.StoreKey, key)).GetExist()
+	}
+	genuine := decode(t, notRevokedOps).GetNonexist()
+	if genuine == nil || genuine.Left == nil || genuine.Right == nil {
+		t.Fatalf("the absence proof of %x has no two neighbours", notRevokedKey)
+	}
+	nonexist := func(key []byte, left, right *ics23.ExistenceProof) *ics23.CommitmentProof {
+		return &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Nonexist{Nonexist: &ics23.NonExistenceProof{Key: key, Left: left, Right: right}}}
+	}
+	foreignLeaf := *genuine.Left
+	foreignLeaf.Value = echo
+
+	cases = append(cases,
+		absent("absence between neighbours that are not adjacent",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, exist(nameKey), genuine.Right)), notRevokedKey, false),
+		absent("absence with only the left neighbour",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, genuine.Left, nil)), notRevokedKey, false),
+		absent("absence with only the right neighbour",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, nil, genuine.Right)), notRevokedKey, false),
+		absent("absence with the key as its own neighbour",
+			encode(t, echoOps, nonexist(echoKey, exist(echoKey), exist(identityv1.IdentityKey(8)))), echoKey, false),
+		absent("true absence in a batch proof, a shape that is not accepted",
+			encode(t, notRevokedOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Batch{Batch: &ics23.BatchProof{
+				Entries: []*ics23.BatchEntry{{Proof: &ics23.BatchEntry_Nonexist{Nonexist: genuine}}},
+			}}}), notRevokedKey, false),
+		absent("absence of an entry between its neighbours",
+			encode(t, echoOps, nonexist(echoKey, exist(identityv1.IdentityKey(5)), exist(identityv1.IdentityKey(8)))), echoKey, false),
+		absent("absence with the value of another leaf",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, &foreignLeaf, genuine.Right)), notRevokedKey, false),
+	)
 
 	return Vectors{
 		Description: "Real proofs of a Cosmos SDK multistore (IAVL) as an ABCI query with prove=true gives them, and changed " +
