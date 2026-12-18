@@ -130,6 +130,10 @@ Cosmos SDK (rootmulti z IAVL) i ich przeróbki, które trzeba odrzucić:
 go test -run TestProofVectors ./proof -update   # zapisuje wektory
 ```
 
+Klient Rust pobiera wpis z dowodem przez `cosmos.base.tendermint.v1beta1.Service/ABCIQuery`
+węzła (`Chain::proven(store, key, height)`): odrzuca odpowiedź z inną wysokością albo innym
+kluczem niż pytany, a dowodu nie sprawdza; to robi `proof` korzeniem z nagłówka `height + 1`.
+
 ## Kod Go z proto
 
 Z korzenia workspace'u:

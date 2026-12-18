@@ -1,6 +1,7 @@
 //! Rozmowa z węzłem przez gRPC Cosmos SDK: klienci connectrpc nad dowolnym transportem
 //! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta, tożsamości i odwołań
-//! delegacji, wysłanie transakcji i sprawdzenie, czy weszła do bloku. Czekanie między
+//! delegacji, odczyt wpisu magazynu z dowodem, wysłanie transakcji i sprawdzenie, czy weszła do
+//! bloku. Czekanie między
 //! sprawdzeniami należy do wołającego, bo zegar zależy od środowiska.
 
 use buffa::Message;
@@ -9,10 +10,14 @@ use connectrpc::client::{ClientConfig, ClientTransport};
 use connectrpc::{ConnectError, ErrorCode};
 
 use crate::delegation::Revocation;
+use crate::proof::Op;
 use crate::proto::cosmos::auth::v1beta1::{
     BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
 };
 use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
+use crate::proto::cosmos::base::tendermint::v1beta1::{
+    ABCIQueryRequest, ServiceClient as NodeClient,
+};
 use crate::proto::cosmos::tx::v1beta1::{
     BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient,
 };
@@ -25,6 +30,7 @@ use crate::proto::mirrorboards::identity::v1::{
 pub struct Chain<T> {
     auth: AuthClient<T>,
     identity: IdentityClient<T>,
+    node: NodeClient<T>,
     tx: ServiceClient<T>,
 }
 
@@ -41,6 +47,16 @@ pub struct Account {
     pub number: u64,
     /// Sekwencja konta.
     pub sequence: u64,
+}
+
+/// Wpis magazynu z dowodem, jak oddał go węzeł: nic tu nie jest jeszcze sprawdzone. Dowód
+/// sprawdza [`crate::proof`] korzeniem z nagłówka wysokości `height + 1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proven {
+    /// Wartość wpisu; pusta, gdy klucza nie ma.
+    pub value: Vec<u8>,
+    /// Operacje dowodu obecności albo nieobecności.
+    pub ops: Vec<Op>,
 }
 
 /// Transakcja w bloku.
@@ -83,6 +99,7 @@ where
         Self {
             auth: AuthClient::new(transport.clone(), config.clone()),
             identity: IdentityClient::new(transport.clone(), config.clone()),
+            node: NodeClient::new(transport.clone(), config.clone()),
             tx: ServiceClient::new(transport, config),
         }
     }
@@ -157,6 +174,57 @@ where
             Revocation::Revoked
         } else {
             Revocation::NotRevoked
+        })
+    }
+
+    /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem (zapytanie ABCI
+    /// z `prove`). Odpowiedź z inną wysokością albo innym kluczem to błąd; dowodu nie sprawdza.
+    pub async fn proven(&self, store: &str, key: &[u8], height: i64) -> Result<Proven, ChainError> {
+        let request = ABCIQueryRequest {
+            data: key.to_vec(),
+            path: format!("/store/{store}/key"),
+            height,
+            prove: true,
+            ..Default::default()
+        };
+        let response = self.node.abci_query(request).await?.into_owned();
+
+        if response.code != 0 {
+            return Err(ChainError::Refused {
+                codespace: response.codespace,
+                code: response.code,
+                log: response.log,
+            });
+        }
+
+        if response.height != height {
+            return Err(ChainError::Unreadable(
+                "a proven entry of another height than asked",
+            ));
+        }
+
+        if response.key != key {
+            return Err(ChainError::Unreadable(
+                "a proven entry of another key than asked",
+            ));
+        }
+
+        let ops = response
+            .proof_ops
+            .into_option()
+            .map(|proof| proof.ops)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|op| Op {
+                kind: op.r#type,
+                key: op.key,
+                data: op.data,
+            })
+            .collect();
+
+        Ok(Proven {
+            value: response.value,
+            ops,
         })
     }
 
