@@ -1,16 +1,28 @@
-//! Klient węzła przeciw atrapom spisu instalacji `mirrorboards.installation.v1.Query` i usługi
-//! transakcji `cosmos.tx.v1beta1.Service` na serwerze Korei.
+//! Klient węzła przeciw atrapom spisu instalacji `mirrorboards.installation.v1.Query`, usługi
+//! transakcji `cosmos.tx.v1beta1.Service` i zapytań kont `cosmos.auth.v1beta1.Query` na serwerze
+//! Korei.
 
 use std::sync::Arc;
 
 use buffa_types::google::protobuf::Any;
 
+use buffa::Message as _;
 use connectrpc::client::{ClientConfig, Http2Connection};
 use connectrpc::{ConnectError, Protocol, RequestContext, ServiceRequest, ServiceResult};
 use korea::envelope::{Envelope, Variables};
 use korea::server::{Server, ServerEnvelope};
 use mirrorboards_chain_sdk::chain::{
-    Chain, ChainError, INSTALLATIONS_PER_PAGE, MAX_INSTALLATION_PAGES, MESSAGE_LIMIT,
+    Account, BLOCK_HEIGHT_HEADER, Chain, ChainError, INSTALLATIONS_PER_PAGE,
+    MAX_INSTALLATION_PAGES, MESSAGE_LIMIT,
+};
+use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{
+    AddressBytesToStringRequest, AddressBytesToStringResponse, AddressStringToBytesRequest,
+    AddressStringToBytesResponse, BaseAccount, Bech32PrefixRequest, Bech32PrefixResponse,
+    Query as AuthQuery, QueryAccountAddressByIDRequest, QueryAccountAddressByIDResponse,
+    QueryAccountInfoRequest, QueryAccountInfoResponse, QueryAccountRequest, QueryAccountResponse,
+    QueryAccountsRequest, QueryAccountsResponse, QueryExt as _, QueryModuleAccountByNameRequest,
+    QueryModuleAccountByNameResponse, QueryModuleAccountsRequest, QueryModuleAccountsResponse,
+    QueryParamsRequest as AuthParamsRequest, QueryParamsResponse as AuthParamsResponse,
 };
 use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::TxResponse;
 use mirrorboards_chain_sdk::proto::cosmos::base::query::v1beta1::PageResponse;
@@ -247,6 +259,104 @@ async fn an_included_transaction_has_the_bytes_of_its_hash() {
                 assert!(text.contains("the bytes of another transaction"), "{text}");
             }
             (other, _) => panic!("{tx:?}: {other:?}"),
+        }
+
+        stop.send(()).unwrap();
+        served.await.unwrap().unwrap();
+    }
+}
+
+/// Atrapa zapytań kont: `account` odpowiada kontem 7 z sekwencją 3, z nagłówkiem wysokości
+/// `height` albo bez niego.
+struct FakeAccounts {
+    height: Option<&'static str>,
+}
+
+#[allow(refining_impl_trait)]
+impl AuthQuery for FakeAccounts {
+    unimplemented_in_the_fake! {
+        accounts: QueryAccountsRequest => QueryAccountsResponse;
+        account_address_by_id: QueryAccountAddressByIDRequest => QueryAccountAddressByIDResponse;
+        params: AuthParamsRequest => AuthParamsResponse;
+        module_accounts: QueryModuleAccountsRequest => QueryModuleAccountsResponse;
+        module_account_by_name: QueryModuleAccountByNameRequest => QueryModuleAccountByNameResponse;
+        bech32_prefix: Bech32PrefixRequest => Bech32PrefixResponse;
+        address_bytes_to_string: AddressBytesToStringRequest => AddressBytesToStringResponse;
+        address_string_to_bytes: AddressStringToBytesRequest => AddressStringToBytesResponse;
+        account_info: QueryAccountInfoRequest => QueryAccountInfoResponse;
+    }
+
+    async fn account(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, QueryAccountRequest>,
+    ) -> ServiceResult<QueryAccountResponse> {
+        let account = BaseAccount {
+            account_number: 7,
+            sequence: 3,
+            ..Default::default()
+        };
+        let response: connectrpc::Response<QueryAccountResponse> = QueryAccountResponse {
+            account: Any {
+                type_url: "/cosmos.auth.v1beta1.BaseAccount".to_owned(),
+                value: account.encode_to_vec().into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into();
+        Ok(match self.height {
+            Some(height) => response.with_header(BLOCK_HEIGHT_HEADER, height),
+            None => response,
+        })
+    }
+}
+
+/// Konto niesie wysokość stanu z nagłówka węzła; odpowiedź bez niej (albo z nieczytelną) to
+/// błąd, a nie konto bez wysokości.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_carries_the_height_of_its_state() {
+    for (height, expected) in [
+        (Some("42"), Some(42)),
+        (None, None),
+        (Some("-1"), None),
+        (Some("forty"), None),
+    ] {
+        let envelope = ServerEnvelope::read(&Variables::from_pairs([
+            ("KOREA_SERVER_LISTEN", "127.0.0.1:0"),
+            ("KOREA_SERVER_SHUTDOWN_NOTICE", "50ms"),
+        ]))
+        .unwrap();
+        let server = Server::bind(&envelope).await.unwrap();
+        let uri: http::Uri = format!("http://{}", server.local_addr()).parse().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let router = Arc::new(FakeAccounts { height }).register(connectrpc::Router::new());
+        let served = tokio::spawn(server.serve(router, &[], async move {
+            let _ = stopped.await;
+        }));
+        let connection = Http2Connection::connect_plaintext(uri.clone())
+            .await
+            .unwrap()
+            .shared(4);
+        let chain = Chain::new(
+            connection,
+            ClientConfig::new(uri).with_protocol(Protocol::Grpc),
+        );
+
+        match (chain.account("mirrorboards1").await, expected) {
+            (Ok(Some(account)), Some(height)) => assert_eq!(
+                account,
+                Account {
+                    number: 7,
+                    sequence: 3,
+                    height,
+                }
+            ),
+            (Err(ChainError::Unreadable(text)), None) => {
+                assert!(text.contains("the height of its state"), "{text}");
+            }
+            (other, _) => panic!("{height:?}: {other:?}"),
         }
 
         stop.send(()).unwrap();

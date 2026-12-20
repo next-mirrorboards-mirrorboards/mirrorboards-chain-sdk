@@ -72,14 +72,20 @@ impl<T> std::fmt::Debug for Chain<T> {
     }
 }
 
-/// Konto klucza: numer i sekwencja do podpisu.
+/// Konto klucza: numer i sekwencja do podpisu oraz wysokość stanu, na której węzeł je przeczytał.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Account {
     /// Numer konta.
     pub number: u64,
     /// Sekwencja konta.
     pub sequence: u64,
+    /// Wysokość stanu z nagłówka [`BLOCK_HEIGHT_HEADER`], bez dowodu: dobra na podstawę
+    /// `timeout_height` transakcji ([`crate::tx::prepare`]), nie na nic, co ma być prawdą.
+    pub height: u64,
 }
+
+/// Nagłówek odpowiedzi gRPC Cosmos SDK z wysokością stanu, na której węzeł odpowiedział.
+pub const BLOCK_HEIGHT_HEADER: &str = "x-cosmos-block-height";
 
 /// Wpis magazynu z dowodem, jak oddał go węzeł: nic tu nie jest jeszcze sprawdzone. Dowód
 /// sprawdza [`crate::proof`] korzeniem z nagłówka wysokości `height + 1`.
@@ -276,11 +282,18 @@ where
             address: address.to_owned(),
             ..Default::default()
         };
-        let response = match self.auth.account(request).await {
-            Ok(response) => response.into_owned(),
+        let (headers, response, _) = match self.auth.account(request).await {
+            Ok(response) => response.into_owned_parts(),
             Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
+        let height = headers
+            .get(BLOCK_HEIGHT_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or(ChainError::Unreadable(
+                "an account answer without the height of its state",
+            ))?;
 
         let any = response.account.as_option().ok_or(ChainError::Unreadable(
             "an account answer without an account",
@@ -297,6 +310,7 @@ where
         Ok(Some(Account {
             number: account.account_number,
             sequence: account.sequence,
+            height,
         }))
     }
 

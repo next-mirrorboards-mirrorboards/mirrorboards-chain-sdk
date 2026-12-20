@@ -24,6 +24,7 @@ struct Case {
     account_number: u64,
     sequence: u64,
     gas_limit: u64,
+    timeout_height: u64,
     type_url: String,
     message: String,
     body_bytes: String,
@@ -143,7 +144,13 @@ fn transactions_are_the_bytes_of_the_cosmos_sdk() {
             account_number: case.account_number,
             sequence: case.sequence,
         };
-        let unsigned = tx::prepare(&case.chain_id, vec![message], signer, case.gas_limit);
+        let unsigned = tx::prepare(
+            &case.chain_id,
+            vec![message],
+            signer,
+            case.gas_limit,
+            case.timeout_height,
+        );
         assert_eq!(
             hex::encode(unsigned.sign_doc()),
             case.sign_doc,
@@ -193,6 +200,7 @@ fn signing_refuses_a_key_that_is_not_secp256k1() {
             sequence: 0,
         },
         1,
+        0,
     );
 
     assert!(unsigned.clone().sign(&[0u8; 32]).is_err());

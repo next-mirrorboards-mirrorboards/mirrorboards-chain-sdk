@@ -48,6 +48,7 @@ type txVector struct {
 	AccountNumber uint64 `json:"account_number"`
 	Sequence      uint64 `json:"sequence"`
 	GasLimit      uint64 `json:"gas_limit"`
+	TimeoutHeight uint64 `json:"timeout_height"`
 	TypeURL       string `json:"type_url"`
 	Message       string `json:"message"`
 	BodyBytes     string `json:"body_bytes"`
@@ -111,6 +112,7 @@ func buildTxVectors(t *testing.T) txVectors {
 		chainID       string
 		accountNumber uint64
 		sequence      uint64
+		timeoutHeight uint64
 		msg           sdk.Msg
 	}{
 		{
@@ -133,6 +135,19 @@ func buildTxVectors(t *testing.T) txVectors {
 				Key:    echo.Bytes(),
 			},
 		},
+		{
+			name:          "a transaction that does not enter a block after its timeout height",
+			chainID:       "mirrorboards-localnet",
+			accountNumber: 7,
+			sequence:      4,
+			timeoutHeight: 1234567,
+			msg: &identityv1.MsgCreateOwnedIdentityRequest{
+				Signer: signer,
+				Owner:  "mania",
+				Label:  "later",
+				Key:    echo.Bytes(),
+			},
+		},
 	} {
 		builder := config.NewTxBuilder()
 		if err := builder.SetMsgs(c.msg); err != nil {
@@ -140,6 +155,7 @@ func buildTxVectors(t *testing.T) txVectors {
 		}
 
 		builder.SetGasLimit(identityv1.IdentityGasLimit)
+		builder.SetTimeoutHeight(c.timeoutHeight)
 
 		empty := signingtypes.SignatureV2{
 			PubKey:   public,
@@ -195,6 +211,7 @@ func buildTxVectors(t *testing.T) txVectors {
 			AccountNumber: c.accountNumber,
 			Sequence:      c.sequence,
 			GasLimit:      identityv1.IdentityGasLimit,
+			TimeoutHeight: c.timeoutHeight,
 			TypeURL:       message.TypeUrl,
 			Message:       hex.EncodeToString(message.Value),
 			BodyBytes:     hex.EncodeToString(decoded.BodyBytes),

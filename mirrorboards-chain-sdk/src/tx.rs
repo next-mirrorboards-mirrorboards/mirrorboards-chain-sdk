@@ -62,10 +62,18 @@ pub fn hash(tx: &[u8]) -> String {
 }
 
 /// Buduje transakcję z wiadomościami `messages` jednego podpisującego, z limitem gazu
-/// `gas_limit` i bez opłaty, dla łańcucha `chain_id`.
-pub fn prepare(chain_id: &str, messages: Vec<Any>, signer: Signer<'_>, gas_limit: u64) -> Unsigned {
+/// `gas_limit` i bez opłaty, dla łańcucha `chain_id`. `timeout_height` to wysokość, po której
+/// transakcja nie wejdzie do bloku (`TxBody.timeout_height`); 0 znaczy bez limitu, jak w Cosmos SDK.
+pub fn prepare(
+    chain_id: &str,
+    messages: Vec<Any>,
+    signer: Signer<'_>,
+    gas_limit: u64,
+    timeout_height: u64,
+) -> Unsigned {
     let body_bytes = TxBody {
         messages,
+        timeout_height,
         ..Default::default()
     }
     .encode_to_vec();

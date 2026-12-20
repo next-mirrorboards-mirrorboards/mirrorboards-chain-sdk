@@ -110,8 +110,11 @@ klucza secp256k1 (`address::of_key`); `address::of_key_with` bierze przedrostek 
 (aura: `akash`), a `address::is_account_with` sprawdza, że napis jest adresem w tym samym zapisie
 (bech32, małe litery, 20 bajtów), więc porównanie adresów tekstem jest porównaniem kont.
 `tx::message` pakuje wiadomość w `Any`, a `tx::response` odpakowuje odpowiedź wiadomości
-z transakcji w bloku tylko z jej własnego typu. Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
-w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu; podpis to ECDSA secp256k1 nad
+z transakcji w bloku tylko z jej własnego typu. Transakcja (`tx`) ma ciało z wiadomościami
+i wysokością `timeout_height`, po której nie wejdzie do bloku (0 = bez limitu), jednego
+podpisującego w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu. Konto (`chain::Account`)
+niesie wysokość stanu z nagłówka `x-cosmos-block-height` odpowiedzi węzła, bez dowodu: to podstawa
+`timeout_height`, nie fakt o łańcuchu. Podpis to ECDSA secp256k1 nad
 SHA-256 bajtów `SignDoc`, 64 bajty r || s z niskim s. Wektory `testdata/tx/vectors.json` buduje
 i podpisuje Cosmos SDK w Go (`x/auth/tx`), a Rust musi dać te same bajty:
 
