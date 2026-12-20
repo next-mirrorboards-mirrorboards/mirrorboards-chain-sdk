@@ -114,7 +114,9 @@ z transakcji w bloku tylko z jej własnego typu. Transakcja (`tx`) ma ciało z w
 i wysokością `timeout_height`, po której nie wejdzie do bloku (0 = bez limitu), jednego
 podpisującego w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu. Konto (`chain::Account`)
 niesie wysokość stanu z nagłówka `x-cosmos-block-height` odpowiedzi węzła, bez dowodu: to podstawa
-`timeout_height`, nie fakt o łańcuchu. Podpis to ECDSA secp256k1 nad
+`timeout_height`, nie fakt o łańcuchu. Węzeł, który zaniża wysokość, tylko opóźnia transakcję;
+węzeł, który ją zawyża, wydłuża jej ważność, więc granica `timeout_height` obowiązuje dopiero
+z wysokością sprawdzoną lekkim klientem (FW-296). Podpis to ECDSA secp256k1 nad
 SHA-256 bajtów `SignDoc`, 64 bajty r || s z niskim s. Wektory `testdata/tx/vectors.json` buduje
 i podpisuje Cosmos SDK w Go (`x/auth/tx`), a Rust musi dać te same bajty:
 

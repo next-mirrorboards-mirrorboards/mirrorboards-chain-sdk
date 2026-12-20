@@ -79,8 +79,9 @@ pub struct Account {
     pub number: u64,
     /// Sekwencja konta.
     pub sequence: u64,
-    /// Wysokość stanu z nagłówka [`BLOCK_HEIGHT_HEADER`], bez dowodu: dobra na podstawę
-    /// `timeout_height` transakcji ([`crate::tx::prepare`]), nie na nic, co ma być prawdą.
+    /// Wysokość stanu z nagłówka [`BLOCK_HEIGHT_HEADER`], bez dowodu: podstawa `timeout_height`
+    /// transakcji ([`crate::tx::prepare`]). Zawyżona wydłuża ważność transakcji, więc granica
+    /// obowiązuje dopiero z wysokością sprawdzoną lekkim klientem (FW-296).
     pub height: u64,
 }
 
