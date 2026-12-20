@@ -167,8 +167,11 @@ pokazuje tożsamość).
 
 Ścieżka dowodu (klucza, sąsiada w dowodzie nieobecności i magazynu) ma najwyżej `MaxDepth`
 (`MAX_DEPTH`) = 64 operacje; dłuższą `proof` odrzuca z powodem `too_deep`, zanim policzy jakikolwiek
-skrót. Napisy odmowy węzła (`ChainError::Refused`) klient Rust przycina do 256 znaków i zapisuje
-w nich znaki sterujące jako `\u{…}`: idą do dziennika czytelnika, który węzłowi nie musi ufać.
+skrót. Napisy odmowy węzła (`ChainError::Refused`) klient Rust przycina do 256 znaków i zapisuje w
+nich znaki sterujące jako `\u{…}`: idą do dziennika czytelnika, który węzłowi nie musi ufać. Skrót
+transakcji to `tx::hash` (SHA-256 bajtów wielkimi cyframi szesnastkowymi, jak w Cosmos SDK), znany
+przed wysyłką: `broadcast` oddaje ten policzony z wysłanych bajtów, a odpowiedź węzła z innym
+skrótem (poza wielkością liter) to odpowiedź nie do przeczytania.
 
 ## Kod Go z proto
 

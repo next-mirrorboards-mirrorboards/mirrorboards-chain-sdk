@@ -53,6 +53,14 @@ pub fn response<M: Message + MessageName>(any: &Any) -> Option<M> {
     M::decode_from_slice(&any.value).ok()
 }
 
+/// Skrót transakcji o bajtach `tx` w formie Cosmos SDK i CometBFT: SHA-256 wielkimi cyframi
+/// szesnastkowymi. Znany przed wysyłką, więc wołający wie, czego szukać, także gdy odpowiedź na
+/// wysyłkę nie przyjdzie.
+pub fn hash(tx: &[u8]) -> String {
+    use sha2::Digest as _;
+    hex::encode_upper(sha2::Sha256::digest(tx))
+}
+
 /// Buduje transakcję z wiadomościami `messages` jednego podpisującego, z limitem gazu
 /// `gas_limit` i bez opłaty, dla łańcucha `chain_id`.
 pub fn prepare(chain_id: &str, messages: Vec<Any>, signer: Signer<'_>, gas_limit: u64) -> Unsigned {

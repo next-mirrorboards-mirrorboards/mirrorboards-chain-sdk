@@ -80,11 +80,20 @@ fn an_account_address_is_only_the_spelling_of_a_key_address() {
     let other = Hrp::parse("akash").unwrap();
     for (text, why) in [
         (vectors.address.to_uppercase(), "upper case"),
-        (bech32::encode::<Bech32>(other, &data).unwrap(), "another prefix"),
+        (
+            bech32::encode::<Bech32>(other, &data).unwrap(),
+            "another prefix",
+        ),
         (bech32::encode::<Bech32m>(hrp, &data).unwrap(), "bech32m"),
         (bech32::encode::<Bech32>(hrp, &[0; 32]).unwrap(), "32 bytes"),
-        (bech32::encode::<Bech32>(hrp, &data[1..]).unwrap(), "19 bytes"),
-        (vectors.address[..vectors.address.len() - 1].to_owned(), "a broken checksum"),
+        (
+            bech32::encode::<Bech32>(hrp, &data[1..]).unwrap(),
+            "19 bytes",
+        ),
+        (
+            vectors.address[..vectors.address.len() - 1].to_owned(),
+            "a broken checksum",
+        ),
         (String::new(), "empty"),
     ] {
         assert!(!address::is_account_with(prefix, &text), "{why}: {text}");

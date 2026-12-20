@@ -317,6 +317,7 @@ where
 
     /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
     pub async fn broadcast(&self, tx: Vec<u8>) -> Result<String, ChainError> {
+        let hash = crate::tx::hash(&tx);
         let request = BroadcastTxRequest {
             tx_bytes: tx,
             mode: BroadcastMode::BROADCAST_MODE_SYNC.into(),
@@ -331,14 +332,15 @@ where
             ))?;
 
         refused(&result)?;
-        // Skrót idzie dalej do `GetTx` i na terminal: tylko 64 cyfry szesnastkowe SHA-256.
-        if !is_hash(&result.txhash) {
+        // Skrót idzie dalej do `GetTx` i na terminal: ten policzony z wysłanych bajtów, a węzeł
+        // musi podać ten sam (wielkość liter cyfr szesnastkowych bez znaczenia).
+        if !result.txhash.eq_ignore_ascii_case(&hash) {
             return Err(ChainError::Unreadable(
-                "a transaction hash that is not 64 hexadecimal digits",
+                "a broadcast answer with the hash of another transaction",
             ));
         }
 
-        Ok(result.txhash)
+        Ok(hash)
     }
 
     /// Transakcja o skrócie `hash`, gdy jest już w bloku; odmowa w bloku to błąd.
@@ -376,11 +378,6 @@ where
 /// Najwięcej stron spisu instalacji, które klient czyta: węzeł, który podaje bez końca następną
 /// stronę, kończy się błędem, a nie zajętą pamięcią. Strona węzła ma domyślnie 100 wpisów.
 pub const MAX_INSTALLATION_PAGES: usize = 64;
-
-/// Czy `text` to skrót transakcji Cosmos SDK: 64 cyfry szesnastkowe.
-fn is_hash(text: &str) -> bool {
-    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
 
 fn refused(result: &TxResponse) -> Result<(), ChainError> {
     if result.code == 0 {
@@ -562,13 +559,14 @@ mod tests {
     }
 
     #[test]
-    fn a_transaction_hash_is_64_hexadecimal_digits() {
-        let hash = "AB".repeat(32);
-        assert!(is_hash(&hash));
-        assert!(is_hash(&hash.to_lowercase()));
-        assert!(!is_hash(&hash[1..]));
-        assert!(!is_hash(&format!("{hash}0")));
-        assert!(!is_hash(&format!("\x1b]52;c;{}", &hash[9..])));
-        assert!(!is_hash(""));
+    fn a_transaction_hash_is_the_upper_hexadecimal_sha256_of_its_bytes() {
+        assert_eq!(
+            crate::tx::hash(b""),
+            "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+        );
+        assert_eq!(
+            crate::tx::hash(b"abc"),
+            "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
+        );
     }
 }
