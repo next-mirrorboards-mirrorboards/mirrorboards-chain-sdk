@@ -1,7 +1,9 @@
-//! Dowód wpisu magazynu łańcucha Mirrorboards względem korzenia stanu (FW-11, FW-12).
+//! Dowód wpisu magazynu łańcucha Cosmos SDK (store v1, IAVL) względem korzenia stanu (FW-11,
+//! FW-12): wpisów Mirrorboards korzeniem z kopii nagłówków w aurze i wpisów aury (bieżący korzeń
+//! `mirrorlink`) korzeniem nagłówka aury.
 //!
-//! Aura trzyma sprawdzone nagłówki Mirrorboards, a ich AppHash to korzeń: dowód z zapytania na
-//! wysokości H sprawdza się korzeniem z nagłówka H+1. Dowód to dwie operacje CometBFT
+//! Korzeniem jest AppHash nagłówka: dowód z zapytania na wysokości H sprawdza się korzeniem
+//! z nagłówka H+1. Dowód to dwie operacje CometBFT
 //! (ProofOps), jak oddaje je zapytanie ABCI z prove=true: dowód ICS23 klucza w drzewie IAVL
 //! magazynu (`ics23:iavl`, klucz wpisu) i dowód ICS23 korzenia tego magazynu w drzewie
 //! magazynów łańcucha (`ics23:simple`, nazwa magazynu). Ta sama reguła jest w Go (pakiet

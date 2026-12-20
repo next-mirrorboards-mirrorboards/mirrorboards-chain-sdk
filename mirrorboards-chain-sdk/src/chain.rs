@@ -1,7 +1,7 @@
 //! Rozmowa z węzłem przez gRPC Cosmos SDK: klienci connectrpc nad dowolnym transportem
 //! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta, tożsamości i odwołań
-//! delegacji, odczyt wpisu magazynu z dowodem, wysłanie transakcji i sprawdzenie, czy weszła do
-//! bloku. Czekanie między
+//! delegacji, odczyt wpisu magazynu z dowodem ([`Node`], ten sam dla węzła aury), wysłanie
+//! transakcji i sprawdzenie, czy weszła do bloku. Czekanie między
 //! sprawdzeniami należy do wołającego, bo zegar zależy od środowiska.
 
 use buffa::Message;
@@ -36,8 +36,20 @@ pub struct Chain<T> {
     auth: AuthClient<T>,
     identity: IdentityClient<T>,
     installation: InstallationClient<T>,
-    node: NodeClient<T>,
+    node: Node<T>,
     tx: ServiceClient<T>,
+}
+
+/// Zapytania ABCI węzła łańcucha Cosmos SDK o wpisy magazynu, z dowodem i bez: ta sama usługa
+/// `cosmos.base.tendermint.v1beta1` w węźle Mirrorboards i w węźle aury.
+pub struct Node<T> {
+    node: NodeClient<T>,
+}
+
+impl<T> std::fmt::Debug for Node<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Node").finish_non_exhaustive()
+    }
 }
 
 impl<T> std::fmt::Debug for Chain<T> {
@@ -115,7 +127,7 @@ where
             auth: AuthClient::new(transport.clone(), config.clone()),
             identity: IdentityClient::new(transport.clone(), config.clone()),
             installation: InstallationClient::new(transport.clone(), config.clone()),
-            node: NodeClient::new(transport.clone(), config.clone()),
+            node: Node::new(transport.clone(), config.clone()),
             tx: ServiceClient::new(transport, config),
         }
     }
@@ -232,89 +244,14 @@ where
         }
     }
 
-    /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem (zapytanie ABCI
-    /// z `prove`). Odpowiedź z inną wysokością albo innym kluczem to błąd; dowodu nie sprawdza.
+    /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem ([`Node::proven`]).
     pub async fn proven(&self, store: &str, key: &[u8], height: i64) -> Result<Proven, ChainError> {
-        let request = ABCIQueryRequest {
-            data: key.to_vec(),
-            path: format!("/store/{store}/key"),
-            height,
-            prove: true,
-            ..Default::default()
-        };
-        let response = self.node.abci_query(request).await?.into_owned();
-
-        if response.code != 0 {
-            return Err(ChainError::refused(
-                &response.codespace,
-                response.code,
-                &response.log,
-            ));
-        }
-
-        if response.height != height {
-            return Err(ChainError::Unreadable(
-                "a proven entry of another height than asked",
-            ));
-        }
-
-        if response.key != key {
-            return Err(ChainError::Unreadable(
-                "a proven entry of another key than asked",
-            ));
-        }
-
-        let ops = response
-            .proof_ops
-            .into_option()
-            .map(|proof| proof.ops)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|op| Op {
-                kind: op.r#type,
-                key: op.key,
-                data: op.data,
-            })
-            .collect();
-
-        Ok(Proven {
-            value: response.value,
-            ops,
-        })
+        self.node.proven(store, key, height).await
     }
 
-    /// Wpis pod kluczem `key` magazynu `store` na najnowszej wysokości węzła, z tą wysokością
-    /// (zapytanie ABCI bez dowodu). Odpowiedź z innym kluczem albo bez wysokości to błąd.
+    /// Wpis pod kluczem `key` magazynu `store` na najnowszej wysokości węzła ([`Node::latest`]).
     pub async fn latest(&self, store: &str, key: &[u8]) -> Result<Latest, ChainError> {
-        let request = ABCIQueryRequest {
-            data: key.to_vec(),
-            path: format!("/store/{store}/key"),
-            ..Default::default()
-        };
-        let response = self.node.abci_query(request).await?.into_owned();
-
-        if response.code != 0 {
-            return Err(ChainError::refused(
-                &response.codespace,
-                response.code,
-                &response.log,
-            ));
-        }
-
-        if response.height <= 0 {
-            return Err(ChainError::Unreadable(
-                "an entry without the height of its state",
-            ));
-        }
-
-        if response.key != key {
-            return Err(ChainError::Unreadable("an entry of another key than asked"));
-        }
-
-        Ok(Latest {
-            height: response.height,
-            value: response.value,
-        })
+        self.node.latest(store, key).await
     }
 
     /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
@@ -412,6 +349,104 @@ fn bounded(text: &str) -> String {
         }
     }
     bounded
+}
+
+impl<T> Node<T>
+where
+    T: ClientTransport + Clone,
+    <T::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
+    pub fn new(transport: T, config: ClientConfig) -> Self {
+        Self {
+            node: NodeClient::new(transport, config),
+        }
+    }
+
+    /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem (zapytanie ABCI
+    /// z `prove`). Odpowiedź z inną wysokością albo innym kluczem to błąd; dowodu nie sprawdza.
+    pub async fn proven(&self, store: &str, key: &[u8], height: i64) -> Result<Proven, ChainError> {
+        let request = ABCIQueryRequest {
+            data: key.to_vec(),
+            path: format!("/store/{store}/key"),
+            height,
+            prove: true,
+            ..Default::default()
+        };
+        let response = self.node.abci_query(request).await?.into_owned();
+
+        if response.code != 0 {
+            return Err(ChainError::refused(
+                &response.codespace,
+                response.code,
+                &response.log,
+            ));
+        }
+
+        if response.height != height {
+            return Err(ChainError::Unreadable(
+                "a proven entry of another height than asked",
+            ));
+        }
+
+        if response.key != key {
+            return Err(ChainError::Unreadable(
+                "a proven entry of another key than asked",
+            ));
+        }
+
+        let ops = response
+            .proof_ops
+            .into_option()
+            .map(|proof| proof.ops)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|op| Op {
+                kind: op.r#type,
+                key: op.key,
+                data: op.data,
+            })
+            .collect();
+
+        Ok(Proven {
+            value: response.value,
+            ops,
+        })
+    }
+
+    /// Wpis pod kluczem `key` magazynu `store` na najnowszej wysokości węzła, z tą wysokością
+    /// (zapytanie ABCI bez dowodu). Odpowiedź z innym kluczem albo bez wysokości to błąd.
+    pub async fn latest(&self, store: &str, key: &[u8]) -> Result<Latest, ChainError> {
+        let request = ABCIQueryRequest {
+            data: key.to_vec(),
+            path: format!("/store/{store}/key"),
+            ..Default::default()
+        };
+        let response = self.node.abci_query(request).await?.into_owned();
+
+        if response.code != 0 {
+            return Err(ChainError::refused(
+                &response.codespace,
+                response.code,
+                &response.log,
+            ));
+        }
+
+        if response.height <= 0 {
+            return Err(ChainError::Unreadable(
+                "an entry without the height of its state",
+            ));
+        }
+
+        if response.key != key {
+            return Err(ChainError::Unreadable("an entry of another key than asked"));
+        }
+
+        Ok(Latest {
+            height: response.height,
+            value: response.value,
+        })
+    }
 }
 
 #[cfg(test)]
