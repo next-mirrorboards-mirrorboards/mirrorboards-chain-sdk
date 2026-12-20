@@ -132,6 +132,12 @@ bierze je stąd (`mirrorboards/identity/v1/store.go`, w Rust `identity`):
 - następny wolny numer: `0x04` → numer (`NumbersKey`, `numbers_key`); tożsamości mają numery
   mniejsze od niego.
 
+Najdłuższy wpis tożsamości, jaki łańcuch przyjmuje, ma `MaxIdentityBytes` = 313 bajtów (numery
+`MaxUint64`, nazwa z dwóch etykiet po 32 znaki, klucz, usługa publiczna z instalacją
+i najdłuższym typem). Aura
+odrzuca dłuższe bajty tożsamości przy przypięciu polityki, zanim cokolwiek policzy; test
+`size_test.go` buduje najdłuższą tożsamość i pilnuje stałej.
+
 Dowód to dwie operacje z zapytania ABCI z `prove=true` (`/store/identity/key`): `ics23:iavl`
 (klucz w drzewie magazynu) i `ics23:simple` (magazyn w drzewie łańcucha). `proof` w Go i Rust
 przyjmuje tylko tę postać i sprawdza ją względem AppHash; dowód z wysokości H sprawdza się
