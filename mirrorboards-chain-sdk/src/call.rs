@@ -33,6 +33,9 @@ pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v1";
 pub const WINDOW_SECONDS: i64 = 60;
 /// Długość nonce: 16 bajtów.
 pub const NONCE_LENGTH: usize = 16;
+/// Najdłuższa wiadomość wywołania przez strażnika, w obie strony: 1 MiB treści, bez koperty
+/// i bez kompresji (FW-294, AF-Q185). Większe dane idą przez XS3 (AF-Q143).
+pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
 /// Nagłówek z podpisem wywołania (`CallSignature` w base64).
 pub const SIGNATURE_HEADER: &str = "aura-signature";
 /// Nagłówek z delegacją (`Delegation` w base64).

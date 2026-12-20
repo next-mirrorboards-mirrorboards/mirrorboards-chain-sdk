@@ -214,6 +214,7 @@ where
             let request = QueryInstallationsRequest {
                 pagination: PageRequest {
                     key: key.clone(),
+                    limit: INSTALLATIONS_PER_PAGE,
                     ..Default::default()
                 }
                 .into(),
@@ -361,6 +362,7 @@ where
                 "a transaction answer without a result",
             ))?;
 
+        same_transaction(&result, hash)?;
         refused(&result)?;
 
         let data = hex::decode(&result.data)
@@ -375,9 +377,56 @@ where
     }
 }
 
+/// Konfiguracja klienta gRPC węzła pod `uri` z limitem odpowiedzi `limit` bajtów i bez kompresji
+/// (pusty rejestr: klient nie ogłasza kodowań i nie rozpakowuje odpowiedzi niezaufanego węzła).
+/// Wspólna dla `x` i strażnika.
+pub fn node_config(uri: connectrpc::http::Uri, limit: usize) -> ClientConfig {
+    ClientConfig::new(uri)
+        .with_protocol(connectrpc::Protocol::Grpc)
+        .with_compression(connectrpc::CompressionRegistry::new())
+        .with_default_max_message_size(limit)
+}
+
 /// Najwięcej stron spisu instalacji, które klient czyta: węzeł, który podaje bez końca następną
 /// stronę, kończy się błędem, a nie zajętą pamięcią. Strona węzła ma domyślnie 100 wpisów.
 pub const MAX_INSTALLATION_PAGES: usize = 64;
+
+/// Wpisy jednej strony spisu instalacji: SDK ustawia je wprost, a nie zostawia węzłowi, więc
+/// strona największych wpisów mieści się w [`MESSAGE_LIMIT`].
+pub const INSTALLATIONS_PER_PAGE: u64 = 100;
+
+/// Najwięcej bajtów jednej odpowiedzi gRPC węzła Mirrorboards na pytania SDK. Największe to
+/// strona spisu instalacji ([`INSTALLATIONS_PER_PAGE`] wpisów z najdłuższymi polami, około
+/// 31 KiB), tożsamość z dowodem i transakcja tożsamości (kilka KiB); więcej to węzeł, który się
+/// myli.
+pub const MESSAGE_LIMIT: usize = 64 * 1024;
+
+/// Adres typu transakcji w `TxResponse.tx`.
+const TX_TYPE_URL: &str = "/cosmos.tx.v1beta1.Tx";
+
+/// Wynik `GetTx` dotyczy transakcji o skrócie `hash`: bajty `tx` z odpowiedzi mają ten skrót
+/// i `txhash` go podaje. Węzeł oddaje w `tx` kodowanie odtworzone z dekodowanej transakcji,
+/// równe wysłanym bajtom, bo SDK koduje jak Cosmos SDK (wektory `testdata/tx`, test Go
+/// `TestTheNodeGivesBackTheBytesOfATransaction`).
+/// To nie dowód włączenia w blok (ten da lekki klient, FW-296): sprawdzenie łapie węzeł, który
+/// podaje wynik innej transakcji, nie węzeł, który kłamie.
+fn same_transaction(result: &TxResponse, hash: &str) -> Result<(), ChainError> {
+    let tx = result
+        .tx
+        .as_option()
+        .filter(|tx| tx.type_url == TX_TYPE_URL)
+        .ok_or(ChainError::Unreadable(
+            "a transaction answer without the transaction",
+        ))?;
+    if !crate::tx::hash(&tx.value).eq_ignore_ascii_case(hash)
+        || !result.txhash.eq_ignore_ascii_case(hash)
+    {
+        return Err(ChainError::Unreadable(
+            "a transaction answer with the bytes of another transaction; the transaction may be in a block",
+        ));
+    }
+    Ok(())
+}
 
 fn refused(result: &TxResponse) -> Result<(), ChainError> {
     if result.code == 0 {
@@ -548,6 +597,55 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_node_client_has_no_compression_and_its_limit() {
+        let config = node_config("http://node:9090".parse().unwrap(), MESSAGE_LIMIT);
+        assert!(config.compression().supported_encodings().is_empty());
+        assert_eq!(config.default_max_message_size(), Some(MESSAGE_LIMIT));
+        assert_eq!(config.protocol(), connectrpc::Protocol::Grpc);
+    }
+
+    #[test]
+    fn a_transaction_answer_is_about_the_transaction_of_the_hash() {
+        let answer = |type_url: &str, value: &[u8]| TxResponse {
+            txhash: crate::tx::hash(value),
+            tx: Any {
+                type_url: type_url.to_owned(),
+                value: value.to_vec().into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        let hash = crate::tx::hash(b"tx");
+        assert!(same_transaction(&answer(TX_TYPE_URL, b"tx"), &hash).is_ok());
+        assert!(same_transaction(&answer(TX_TYPE_URL, b"tx"), &hash.to_lowercase()).is_ok());
+        let named_other = TxResponse {
+            txhash: crate::tx::hash(b"other"),
+            ..answer(TX_TYPE_URL, b"tx")
+        };
+        let other_bytes = TxResponse {
+            txhash: hash.clone(),
+            ..answer(TX_TYPE_URL, b"other")
+        };
+        let another = "the bytes of another transaction; the transaction may be in a block";
+        for (found, why) in [
+            (answer(TX_TYPE_URL, b"other"), another),
+            (named_other, another),
+            (other_bytes, another),
+            (
+                answer("/cosmos.tx.v1beta1.TxRaw", b"tx"),
+                "without the transaction",
+            ),
+            (TxResponse::default(), "without the transaction"),
+        ] {
+            match same_transaction(&found, &hash) {
+                Err(ChainError::Unreadable(text)) => assert!(text.ends_with(why), "{text}"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
 
     #[test]
     fn a_node_text_is_bounded_and_without_control_characters() {

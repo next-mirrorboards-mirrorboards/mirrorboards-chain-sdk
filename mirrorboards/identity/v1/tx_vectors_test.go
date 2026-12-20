@@ -232,3 +232,46 @@ func TestTxVectors(t *testing.T) {
 		t.Fatal("testdata/tx/vectors.json differs from what the Cosmos SDK builds; run go test -run TestTxVectors -update")
 	}
 }
+
+// TestTheNodeGivesBackTheBytesOfATransaction: węzeł w GetTx oddaje transakcję w
+// `tx_response.tx`, zakodowaną od nowa z dekodowanej postaci (x/auth/tx, mkTxResult →
+// AsAny), a SDK w Ruście sprawdza, że te bajty mają skrót, o który pytał. Kodowanie od nowa musi
+// więc dać bajty wysłane.
+func TestTheNodeGivesBackTheBytesOfATransaction(t *testing.T) {
+	data, err := os.ReadFile(txVectorsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors txVectors
+	if err := json.Unmarshal(data, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	decode := txConfig(t).TxDecoder()
+	for _, vector := range vectors.Cases {
+		sent, err := hex.DecodeString(vector.Tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		decoded, err := decode(sent)
+		if err != nil {
+			t.Fatalf("%s: %v", vector.Name, err)
+		}
+
+		packed, ok := decoded.(interface{ AsAny() *codectypes.Any })
+		if !ok {
+			t.Fatalf("%s: the decoded transaction %T has no AsAny", vector.Name, decoded)
+		}
+
+		answer := packed.AsAny()
+		if answer.TypeUrl != "/cosmos.tx.v1beta1.Tx" {
+			t.Fatalf("%s: type %s", vector.Name, answer.TypeUrl)
+		}
+
+		if !bytes.Equal(answer.Value, sent) {
+			t.Fatalf("%s: the node gives back other bytes than were sent", vector.Name)
+		}
+	}
+}

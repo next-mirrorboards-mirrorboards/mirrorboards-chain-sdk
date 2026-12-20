@@ -1,14 +1,26 @@
-//! Klient węzła przeciw atrapie spisu instalacji `mirrorboards.installation.v1.Query` na serwerze
-//! Korei.
+//! Klient węzła przeciw atrapom spisu instalacji `mirrorboards.installation.v1.Query` i usługi
+//! transakcji `cosmos.tx.v1beta1.Service` na serwerze Korei.
 
 use std::sync::Arc;
+
+use buffa_types::google::protobuf::Any;
 
 use connectrpc::client::{ClientConfig, Http2Connection};
 use connectrpc::{ConnectError, Protocol, RequestContext, ServiceRequest, ServiceResult};
 use korea::envelope::{Envelope, Variables};
 use korea::server::{Server, ServerEnvelope};
-use mirrorboards_chain_sdk::chain::{Chain, ChainError, MAX_INSTALLATION_PAGES};
+use mirrorboards_chain_sdk::chain::{
+    Chain, ChainError, INSTALLATIONS_PER_PAGE, MAX_INSTALLATION_PAGES, MESSAGE_LIMIT,
+};
+use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::TxResponse;
 use mirrorboards_chain_sdk::proto::cosmos::base::query::v1beta1::PageResponse;
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{
+    BroadcastTxRequest, BroadcastTxResponse, GetBlockWithTxsRequest, GetBlockWithTxsResponse,
+    GetTxRequest, GetTxResponse, GetTxsEventRequest, GetTxsEventResponse, Service, ServiceExt,
+    SimulateRequest, SimulateResponse, TxDecodeAminoRequest, TxDecodeAminoResponse,
+    TxDecodeRequest, TxDecodeResponse, TxEncodeAminoRequest, TxEncodeAminoResponse,
+    TxEncodeRequest, TxEncodeResponse,
+};
 use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::{
     Installation, Query, QueryExt, QueryInstallationRequest, QueryInstallationResponse,
     QueryInstallationsRequest, QueryInstallationsResponse, QueryParamsRequest, QueryParamsResponse,
@@ -42,6 +54,14 @@ impl Query for FakeInstallations {
         _: RequestContext,
         request: ServiceRequest<'_, QueryInstallationsRequest>,
     ) -> ServiceResult<QueryInstallationsResponse> {
+        // Stronę ustawia SDK wprost (RSL): bez tego węzeł decyduje o rozmiarze odpowiedzi.
+        if request
+            .pagination
+            .as_option()
+            .is_none_or(|page| page.limit != INSTALLATIONS_PER_PAGE)
+        {
+            return Err(ConnectError::invalid_argument("no explicit page limit"));
+        }
         let page = request
             .pagination
             .as_option()
@@ -106,6 +126,127 @@ async fn the_installation_list_reads_a_bounded_number_of_pages() {
             }
             (Err(ChainError::Unreadable(_)), None) => {}
             (other, _) => panic!("{pages:?}: {other:?}"),
+        }
+
+        stop.send(()).unwrap();
+        served.await.unwrap().unwrap();
+    }
+}
+
+/// Strona spisu instalacji z [`INSTALLATIONS_PER_PAGE`] wpisami o najdłuższych polach, które
+/// przyjmuje łańcuch, i kluczem następnej strony mieści się w [`MESSAGE_LIMIT`] z zapasem.
+#[test]
+fn a_page_of_the_longest_installations_fits_in_the_message_limit() {
+    use buffa::Message as _;
+    let entry = Installation {
+        chain_id: "a".repeat(mirrorboards_chain_sdk::services::MAX_INSTALLATION_LENGTH),
+        aura: "a".repeat(mirrorboards_chain_sdk::installation::MAX_ENDPOINT_LENGTH),
+        ..Default::default()
+    };
+    let page = QueryInstallationsResponse {
+        installations: vec![entry; usize::try_from(INSTALLATIONS_PER_PAGE).unwrap()],
+        pagination: PageResponse {
+            next_key: vec![0xff; 128],
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let size = page.encode_to_vec().len();
+    assert!(size * 3 / 2 <= MESSAGE_LIMIT, "{size} bytes");
+}
+
+/// Atrapa usługi transakcji: `GetTx` odpowiada wynikiem w bloku z bajtami `tx`.
+struct FakeTransactions {
+    tx: &'static [u8],
+}
+
+macro_rules! unimplemented_in_the_fake {
+    ($($name:ident: $request:ty => $response:ty;)*) => {
+        $(
+            async fn $name(
+                &self,
+                _: RequestContext,
+                _: ServiceRequest<'_, $request>,
+            ) -> ServiceResult<$response> {
+                Err(ConnectError::unimplemented("not in the fake"))
+            }
+        )*
+    };
+}
+
+#[allow(refining_impl_trait)]
+impl Service for FakeTransactions {
+    unimplemented_in_the_fake! {
+        simulate: SimulateRequest => SimulateResponse;
+        broadcast_tx: BroadcastTxRequest => BroadcastTxResponse;
+        get_txs_event: GetTxsEventRequest => GetTxsEventResponse;
+        get_block_with_txs: GetBlockWithTxsRequest => GetBlockWithTxsResponse;
+        tx_decode: TxDecodeRequest => TxDecodeResponse;
+        tx_encode: TxEncodeRequest => TxEncodeResponse;
+        tx_encode_amino: TxEncodeAminoRequest => TxEncodeAminoResponse;
+        tx_decode_amino: TxDecodeAminoRequest => TxDecodeAminoResponse;
+    }
+
+    async fn get_tx(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, GetTxRequest>,
+    ) -> ServiceResult<GetTxResponse> {
+        Ok(GetTxResponse {
+            tx_response: TxResponse {
+                height: 7,
+                txhash: mirrorboards_chain_sdk::tx::hash(self.tx),
+                tx: Any {
+                    type_url: "/cosmos.tx.v1beta1.Tx".to_owned(),
+                    value: self.tx.to_vec().into(),
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into())
+    }
+}
+
+/// Wynik `GetTx` z bajtami innej transakcji niż ta, o którą klient pytał, to błąd, a nie wynik
+/// (RSL): klient sprawdza skrót bajtów z odpowiedzi.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_included_transaction_has_the_bytes_of_its_hash() {
+    for (tx, included) in [(&b"tx"[..], true), (&b"other"[..], false)] {
+        let envelope = ServerEnvelope::read(&Variables::from_pairs([
+            ("KOREA_SERVER_LISTEN", "127.0.0.1:0"),
+            ("KOREA_SERVER_SHUTDOWN_NOTICE", "50ms"),
+        ]))
+        .unwrap();
+        let server = Server::bind(&envelope).await.unwrap();
+        let uri: http::Uri = format!("http://{}", server.local_addr()).parse().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let router = Arc::new(FakeTransactions { tx }).register(connectrpc::Router::new());
+        let served = tokio::spawn(server.serve(router, &[], async move {
+            let _ = stopped.await;
+        }));
+        let connection = Http2Connection::connect_plaintext(uri.clone())
+            .await
+            .unwrap()
+            .shared(4);
+        let chain = Chain::new(
+            connection,
+            ClientConfig::new(uri).with_protocol(Protocol::Grpc),
+        );
+
+        let found = chain
+            .included(&mirrorboards_chain_sdk::tx::hash(b"tx"))
+            .await;
+        match (found, included) {
+            (Ok(Some(found)), true) => assert_eq!(found.height, 7),
+            (Err(ChainError::Unreadable(text)), false) => {
+                assert!(text.contains("the bytes of another transaction"), "{text}");
+            }
+            (other, _) => panic!("{tx:?}: {other:?}"),
         }
 
         stop.send(()).unwrap();
