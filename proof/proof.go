@@ -11,6 +11,7 @@ package proof
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -121,11 +122,25 @@ func VerifyMembership(root []byte, store string, ops []Op, key, value []byte) er
 	return nil
 }
 
+// EmptyStoreRoot to korzeń pustego drzewa IAVL: sha256 pustego ciągu. Dowód nieistnienia klucza
+// w pustym magazynie nie ma sąsiadów, a magazyn ma w drzewie magazynów ten korzeń.
+var EmptyStoreRoot = func() []byte { sum := sha256.Sum256(nil); return sum[:] }()
+
 // VerifyNonMembership sprawdza, że magazyn store łańcucha o korzeniu root nie ma klucza key.
+// Dowód bez sąsiadów dowodzi braku tylko wtedy, gdy magazyn jest pusty, czyli gdy korzeń łańcucha
+// ma go z korzeniem EmptyStoreRoot (sprawdza to open). Brak całego magazynu nie ma dowodu.
 func VerifyNonMembership(root []byte, store string, ops []Op, key []byte) error {
 	leaf, storeRoot, err := open(root, store, ops, key, false)
 	if err != nil {
 		return err
+	}
+
+	if nonexist := leaf.GetNonexist(); nonexist.GetLeft() == nil && nonexist.GetRight() == nil {
+		if !bytes.Equal(nonexist.GetKey(), key) {
+			return invalid(ReasonAbsenceNotProven, "the empty store %q proves the absence of %x, not of %x", store, nonexist.GetKey(), key)
+		}
+
+		return nil
 	}
 
 	if !ics23.VerifyNonMembership(ics23.IavlSpec, storeRoot, leaf, key) {
@@ -183,9 +198,14 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 		return nil, nil, invalid(ReasonStoreNotExistence, "the store proof is not an existence proof")
 	}
 
-	storeRoot, err := leaf.Calculate()
-	if err != nil {
-		return nil, nil, invalid(ReasonStoreRoot, "store root: %v", err)
+	// Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
+	// nieistnienia, a bez sąsiadów to korzeń pustego magazynu.
+	storeRoot := EmptyStoreRoot
+	if nonexist := leaf.GetNonexist(); nonexist == nil || nonexist.GetLeft() != nil || nonexist.GetRight() != nil {
+		storeRoot, err = leaf.Calculate()
+		if err != nil {
+			return nil, nil, invalid(ReasonStoreRoot, "store root: %v", err)
+		}
 	}
 
 	if !ics23.VerifyMembership(ics23.TendermintSpec, root, stores, []byte(store), storeRoot) {

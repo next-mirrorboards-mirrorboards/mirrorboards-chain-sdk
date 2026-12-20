@@ -10,7 +10,6 @@ use serde::Deserialize;
 struct Vectors {
     #[allow(dead_code)]
     description: String,
-    store: String,
     cases: Vec<Case>,
 }
 
@@ -18,6 +17,7 @@ struct Vectors {
 #[serde(deny_unknown_fields)]
 struct Case {
     name: String,
+    store: String,
     root: String,
     ops: Vec<VectorOp>,
     key: String,
@@ -53,7 +53,20 @@ fn vectors() -> Vectors {
 fn verify_follows_the_vectors() {
     let vectors = vectors();
     assert!(!vectors.cases.is_empty());
-    assert_eq!(vectors.store, identity::STORE_KEY);
+    // Wpisy magazynu identity (klucze z Go, jak w `keys_are_the_keys_of_the_go_sdk`), magazyn
+    // pusty i drugi magazyn łańcucha z magazynem pustym.
+    assert!(
+        vectors
+            .cases
+            .iter()
+            .all(|case| [identity::STORE_KEY, "empty", "acc"].contains(&case.store.as_str()))
+    );
+    assert!(
+        vectors
+            .cases
+            .iter()
+            .any(|case| case.store == "empty" && case.valid)
+    );
 
     for case in &vectors.cases {
         let ops: Vec<Op> = case
@@ -69,10 +82,8 @@ fn verify_follows_the_vectors() {
         let key = unhex(&case.key);
 
         let result = match &case.value {
-            Some(value) => {
-                proof::verify_membership(&root, &vectors.store, &ops, &key, &unhex(value))
-            }
-            None => proof::verify_non_membership(&root, &vectors.store, &ops, &key),
+            Some(value) => proof::verify_membership(&root, &case.store, &ops, &key, &unhex(value)),
+            None => proof::verify_non_membership(&root, &case.store, &ops, &key),
         };
 
         assert_eq!(

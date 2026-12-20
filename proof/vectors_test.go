@@ -31,7 +31,6 @@ const vectorsPath = "../testdata/proof/vectors.json"
 // oddaje zapytanie ABCI z prove=true, i ich przeróbki, które muszą zostać odrzucone.
 type Vectors struct {
 	Description string `json:"description"`
-	Store       string `json:"store"`
 	Cases       []Case `json:"cases"`
 }
 
@@ -39,6 +38,7 @@ type Vectors struct {
 // key w magazynie store względem korzenia root dowodem ops.
 type Case struct {
 	Name  string  `json:"name"`
+	Store string  `json:"store"`
 	Root  string  `json:"root"`
 	Ops   []Op    `json:"ops"`
 	Key   string  `json:"key"`
@@ -64,12 +64,12 @@ func (c Case) ops(t *testing.T) []proof.Op {
 	return ops
 }
 
-func (c Case) verify(t *testing.T, store string) error {
+func (c Case) verify(t *testing.T) error {
 	if c.Value == nil {
-		return proof.VerifyNonMembership(unhex(t, c.Root), store, c.ops(t), unhex(t, c.Key))
+		return proof.VerifyNonMembership(unhex(t, c.Root), c.Store, c.ops(t), unhex(t, c.Key))
 	}
 
-	return proof.VerifyMembership(unhex(t, c.Root), store, c.ops(t), unhex(t, c.Key), unhex(t, *c.Value))
+	return proof.VerifyMembership(unhex(t, c.Root), c.Store, c.ops(t), unhex(t, c.Key), unhex(t, *c.Value))
 }
 
 func unhex(t *testing.T, text string) []byte {
@@ -83,7 +83,10 @@ func unhex(t *testing.T, text string) []byte {
 	return data
 }
 
-// chain to magazyn łańcucha z magazynem identity i drugim magazynem, jak w węźle.
+// emptyStore to magazyn łańcucha, do którego nic nie zapisano.
+const emptyStore = "empty"
+
+// chain to magazyn łańcucha z magazynami o podanych nazwach, jak w węźle.
 type chain struct {
 	t      *testing.T
 	store  *rootmulti.Store
@@ -91,14 +94,14 @@ type chain struct {
 	commit storetypes.CommitID
 }
 
-func newChain(t *testing.T) *chain {
+func newChain(t *testing.T, stores ...string) *chain {
 	c := &chain{
 		t:     t,
 		store: rootmulti.NewStore(dbm.NewMemDB(), log.NewNopLogger(), metrics.NewNoOpMetrics()),
 		keys:  map[string]*storetypes.KVStoreKey{},
 	}
 
-	for _, name := range []string{"acc", identityv1.StoreKey} {
+	for _, name := range stores {
 		c.keys[name] = storetypes.NewKVStoreKey(name)
 		c.store.MountStoreWithDB(c.keys[name], storetypes.StoreTypeIAVL, nil)
 	}
@@ -181,7 +184,7 @@ func value(data []byte) *string {
 
 // build zakłada łańcuch z tożsamościami w dwóch wysokościach i układa przypadki.
 func build(t *testing.T) Vectors {
-	c := newChain(t)
+	c := newChain(t, "acc", identityv1.StoreKey)
 
 	put := func(entry identityv1.Identity) []byte {
 		data, err := entry.Marshal()
@@ -233,10 +236,10 @@ func build(t *testing.T) Vectors {
 
 	// reason "" to dowód, który przechodzi; inny to powód, z którym dowód musi zostać odrzucony.
 	member := func(name string, ops []Op, key, data []byte, reason proof.Reason) Case {
-		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Value: value(data), Valid: reason == "", Reason: string(reason)}
+		return Case{Name: name, Store: identityv1.StoreKey, Root: root, Ops: ops, Key: hex.EncodeToString(key), Value: value(data), Valid: reason == "", Reason: string(reason)}
 	}
 	absent := func(name string, ops []Op, key []byte, reason proof.Reason) Case {
-		return Case{Name: name, Root: root, Ops: ops, Key: hex.EncodeToString(key), Valid: reason == "", Reason: string(reason)}
+		return Case{Name: name, Store: identityv1.StoreKey, Root: root, Ops: ops, Key: hex.EncodeToString(key), Valid: reason == "", Reason: string(reason)}
 	}
 	relabel := func(ops []Op, index int, key []byte) []Op {
 		copied := append([]Op(nil), ops...)
@@ -338,10 +341,37 @@ func build(t *testing.T) Vectors {
 			storeOps(echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: deep(stores.GetExist())}}), echoKey, echo, proof.ReasonTooDeep),
 	)
 
+	// Pusty magazyn (M3 planu lekkiego klienta): dowód nieistnienia bez sąsiadów i magazyn
+	// z korzeniem pustego drzewa w drzewie magazynów. Bez sąsiadów w magazynie, który nie jest
+	// pusty, nic nie dowodzi braku. Osobny łańcuch, żeby korzenie powyżej (wpisane w rekordy
+	// mirrorlink aura-chain-sdk) się nie zmieniły.
+	e := newChain(t, "acc", emptyStore)
+	e.set("acc", []byte("account-1"), []byte("balance-1"))
+	e.commit = e.store.Commit()
+	emptyRoot := hex.EncodeToString(e.commit.Hash)
+	emptyKey := []byte("missing")
+	emptyOps := e.prove(emptyStore, emptyKey)
+	if neighbourless := decode(t, emptyOps).GetNonexist(); neighbourless == nil || neighbourless.Left != nil || neighbourless.Right != nil {
+		t.Fatalf("the absence proof in the empty store has neighbours")
+	}
+	in := func(store string, c Case) Case {
+		c.Store = store
+		c.Root = emptyRoot
+
+		return c
+	}
+	cases = append(cases,
+		in(emptyStore, absent("absence in an empty store", emptyOps, emptyKey, "")),
+		in(emptyStore, absent("empty store proof of another key", relabel(emptyOps, 0, []byte("other")), []byte("other"), proof.ReasonAbsenceNotProven)),
+		in(emptyStore, member("empty store has no entry", emptyOps, emptyKey, []byte{1}, proof.ReasonNotExistence)),
+		in("acc", absent("empty store proof for a store that is not empty", relabel(emptyOps, 1, []byte("acc")), emptyKey, proof.ReasonStoreNotInRoot)),
+		absent("absence without neighbours in a store that is not empty",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, nil, nil)), notRevokedKey, proof.ReasonStoreNotInRoot),
+	)
+
 	return Vectors{
 		Description: "Real proofs of a Cosmos SDK multistore (IAVL) as an ABCI query with prove=true gives them, and changed " +
 			"proofs that must be refused. Written by go test -run TestProofVectors -update in proof.",
-		Store: identityv1.StoreKey,
 		Cases: cases,
 	}
 }
@@ -391,7 +421,7 @@ func TestVerifyFollowsTheVectors(t *testing.T) {
 
 	for _, c := range vectors.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			err := c.verify(t, vectors.Store)
+			err := c.verify(t)
 			if c.Valid && err != nil {
 				t.Fatalf("refused: %v", err)
 			}

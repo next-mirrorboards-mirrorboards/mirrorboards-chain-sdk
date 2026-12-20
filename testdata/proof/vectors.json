@@ -1,9 +1,9 @@
 {
   "description": "Real proofs of a Cosmos SDK multistore (IAVL) as an ABCI query with prove=true gives them, and changed proofs that must be refused. Written by go test -run TestProofVectors -update in proof.",
-  "store": "identity",
   "cases": [
     {
       "name": "identity by number",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -23,6 +23,7 @@
     },
     {
       "name": "number by name",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -42,6 +43,7 @@
     },
     {
       "name": "delegation key not revoked",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -61,6 +63,7 @@
     },
     {
       "name": "unknown name",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -80,6 +83,7 @@
     },
     {
       "name": "revoked delegation key",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -99,6 +103,7 @@
     },
     {
       "name": "next identity number",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -118,6 +123,7 @@
     },
     {
       "name": "revoked delegation key is not absent",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -138,6 +144,7 @@
     },
     {
       "name": "empty value has no membership proof",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -158,6 +165,7 @@
     },
     {
       "name": "value changed",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -178,6 +186,7 @@
     },
     {
       "name": "another number with the same proof",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -198,6 +207,7 @@
     },
     {
       "name": "present entry is not absent",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -218,6 +228,7 @@
     },
     {
       "name": "absence proof of another key",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -238,6 +249,7 @@
     },
     {
       "name": "absence proof is no membership proof",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -258,6 +270,7 @@
     },
     {
       "name": "proof from another store",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -278,6 +291,7 @@
     },
     {
       "name": "operations swapped",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -298,6 +312,7 @@
     },
     {
       "name": "store operation missing",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -313,6 +328,7 @@
     },
     {
       "name": "truncated key proof",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -333,6 +349,7 @@
     },
     {
       "name": "root of an older height",
+      "store": "identity",
       "root": "d5f12c0ac2662f72e0837b17fae7d955d6544cb9489cbc8c70eb7ae64ed3d86c",
       "ops": [
         {
@@ -353,6 +370,7 @@
     },
     {
       "name": "absence between neighbours that are not adjacent",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -373,6 +391,7 @@
     },
     {
       "name": "absence with only the left neighbour",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -393,6 +412,7 @@
     },
     {
       "name": "absence with only the right neighbour",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -413,6 +433,7 @@
     },
     {
       "name": "absence with the key as its own neighbour",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -433,6 +454,7 @@
     },
     {
       "name": "true absence in a batch proof, a shape that is not accepted",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -453,6 +475,7 @@
     },
     {
       "name": "absence of an entry between its neighbours",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -473,6 +496,7 @@
     },
     {
       "name": "absence with the value of another leaf",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -493,6 +517,7 @@
     },
     {
       "name": "key proof deeper than the depth limit",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -513,6 +538,7 @@
     },
     {
       "name": "absence with a neighbour deeper than the depth limit",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -533,6 +559,7 @@
     },
     {
       "name": "store proof deeper than the depth limit",
+      "store": "identity",
       "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
       "ops": [
         {
@@ -550,6 +577,110 @@
       "value": "0807120a6d616e69612f6563686f18052221020707070707070707070707070707070707070707070707070707070707070707",
       "valid": false,
       "reason": "too_deep"
+    },
+    {
+      "name": "absence in an empty store",
+      "store": "empty",
+      "root": "7af795d480cf8143f2c6a6d2465493f23704b70e943fe4af4af517b59b68b9ed",
+      "ops": [
+        {
+          "type": "ics23:iavl",
+          "key": "6d697373696e67",
+          "data": "12090a076d697373696e67"
+        },
+        {
+          "type": "ics23:simple",
+          "key": "656d707479",
+          "data": "0a5b0a05656d7074791220e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a090801180120012a010022250801122101003bff40ba5335779c45908226a924d8ecc29f8a7cfb8aaaffa3b5b8d48c8db1"
+        }
+      ],
+      "key": "6d697373696e67",
+      "value": null,
+      "valid": true
+    },
+    {
+      "name": "empty store proof of another key",
+      "store": "empty",
+      "root": "7af795d480cf8143f2c6a6d2465493f23704b70e943fe4af4af517b59b68b9ed",
+      "ops": [
+        {
+          "type": "ics23:iavl",
+          "key": "6f74686572",
+          "data": "12090a076d697373696e67"
+        },
+        {
+          "type": "ics23:simple",
+          "key": "656d707479",
+          "data": "0a5b0a05656d7074791220e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a090801180120012a010022250801122101003bff40ba5335779c45908226a924d8ecc29f8a7cfb8aaaffa3b5b8d48c8db1"
+        }
+      ],
+      "key": "6f74686572",
+      "value": null,
+      "valid": false,
+      "reason": "absence_not_proven"
+    },
+    {
+      "name": "empty store has no entry",
+      "store": "empty",
+      "root": "7af795d480cf8143f2c6a6d2465493f23704b70e943fe4af4af517b59b68b9ed",
+      "ops": [
+        {
+          "type": "ics23:iavl",
+          "key": "6d697373696e67",
+          "data": "12090a076d697373696e67"
+        },
+        {
+          "type": "ics23:simple",
+          "key": "656d707479",
+          "data": "0a5b0a05656d7074791220e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a090801180120012a010022250801122101003bff40ba5335779c45908226a924d8ecc29f8a7cfb8aaaffa3b5b8d48c8db1"
+        }
+      ],
+      "key": "6d697373696e67",
+      "value": "01",
+      "valid": false,
+      "reason": "not_existence"
+    },
+    {
+      "name": "empty store proof for a store that is not empty",
+      "store": "acc",
+      "root": "7af795d480cf8143f2c6a6d2465493f23704b70e943fe4af4af517b59b68b9ed",
+      "ops": [
+        {
+          "type": "ics23:iavl",
+          "key": "6d697373696e67",
+          "data": "12090a076d697373696e67"
+        },
+        {
+          "type": "ics23:simple",
+          "key": "616363",
+          "data": "0a5b0a05656d7074791220e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8551a090801180120012a010022250801122101003bff40ba5335779c45908226a924d8ecc29f8a7cfb8aaaffa3b5b8d48c8db1"
+        }
+      ],
+      "key": "6d697373696e67",
+      "value": null,
+      "valid": false,
+      "reason": "store_not_in_root"
+    },
+    {
+      "name": "absence without neighbours in a store that is not empty",
+      "store": "identity",
+      "root": "9b6834b7352c32107d896933e964e8480177b34e92d27ee1d2beb7b66b0a5967",
+      "ops": [
+        {
+          "type": "ics23:iavl",
+          "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
+          "data": "122c0a2a030000000000000007040404040404040404040404040404040404040404040404040404040404040404"
+        },
+        {
+          "type": "ics23:simple",
+          "key": "6964656e74697479",
+          "data": "0a5e0a086964656e7469747912200a2a0d2ea637c338cfd1b2f2698e7b8785f61fc742d15bb6a0b4e933fc3de97e1a090801180120012a010022250801122101bddde5bee210d36f87c0dfd6126f8f1341a2adddacd1a48d384454182492318c"
+        }
+      ],
+      "key": "030000000000000007040404040404040404040404040404040404040404040404040404040404040404",
+      "value": null,
+      "valid": false,
+      "reason": "store_not_in_root"
     }
   ]
 }

@@ -36,6 +36,13 @@ pub struct Proven {
     pub ops: Vec<Op>,
 }
 
+/// Korzeń pustego drzewa IAVL: sha256 pustego ciągu. Dowód nieistnienia klucza w pustym magazynie
+/// nie ma sąsiadów, a magazyn ma w drzewie magazynów ten korzeń.
+pub const EMPTY_STORE_ROOT: [u8; 32] = [
+    0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
+    0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+];
+
 /// Najwięcej operacji wewnętrznych jednej ścieżki dowodu ICS23 (klucza, sąsiada albo magazynu).
 /// Drzewo AVL o 2^40 wpisach ma ścieżki najwyżej około 58; dłuższą ścieżkę odrzuca się przed
 /// liczeniem skrótów, więc węzeł, który kłamie, nie każe weryfikatorowi liczyć bez końca.
@@ -143,7 +150,9 @@ pub fn verify_membership(
     Ok(())
 }
 
-/// Sprawdza, że magazyn `store` łańcucha o korzeniu `root` nie ma klucza `key`.
+/// Sprawdza, że magazyn `store` łańcucha o korzeniu `root` nie ma klucza `key`. Dowód bez
+/// sąsiadów dowodzi braku tylko wtedy, gdy magazyn jest pusty, czyli gdy korzeń łańcucha ma go
+/// z korzeniem [`EMPTY_STORE_ROOT`] (sprawdza to `open`). Brak całego magazynu nie ma dowodu.
 pub fn verify_non_membership(
     root: &[u8],
     store: &str,
@@ -151,6 +160,23 @@ pub fn verify_non_membership(
     key: &[u8],
 ) -> Result<(), InvalidProof> {
     let (leaf, store_root) = open(root, store, ops, key, false)?;
+
+    if let Some(Proof::Nonexist(nonexist)) = &leaf.proof
+        && nonexist.left.is_none()
+        && nonexist.right.is_none()
+    {
+        if nonexist.key != key {
+            return Err(invalid(
+                Reason::AbsenceNotProven,
+                format!(
+                    "the empty store {store:?} proves the absence of {}, not of {}",
+                    hex::encode(&nonexist.key),
+                    hex::encode(key)
+                ),
+            ));
+        }
+        return Ok(());
+    }
 
     if !ics23::verify_non_membership::<Hashes>(&leaf, &ics23::iavl_spec(), &store_root, key) {
         return Err(invalid(
@@ -222,14 +248,13 @@ fn open(
     }
 
     // Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
-    // nieistnienia, jak CommitmentProof.Calculate w Go.
+    // nieistnienia, jak CommitmentProof.Calculate w Go, a bez sąsiadów to korzeń pustego
+    // magazynu.
     let existence = match (&leaf.proof, member) {
-        (Some(Proof::Exist(exist)), true) => exist,
-        (Some(Proof::Nonexist(nonexist)), false) => nonexist
-            .left
-            .as_ref()
-            .or(nonexist.right.as_ref())
-            .ok_or_else(|| invalid(Reason::StoreRoot, "non-existence proof without neighbours"))?,
+        (Some(Proof::Exist(exist)), true) => Some(exist),
+        (Some(Proof::Nonexist(nonexist)), false) => {
+            nonexist.left.as_ref().or(nonexist.right.as_ref())
+        }
         (_, true) => {
             return Err(invalid(
                 Reason::NotExistence,
@@ -251,8 +276,11 @@ fn open(
         ));
     }
 
-    let store_root = ics23::calculate_existence_root::<Hashes>(existence)
-        .map_err(|error| invalid(Reason::StoreRoot, format!("store root: {error}")))?;
+    let store_root = match existence {
+        Some(existence) => ics23::calculate_existence_root::<Hashes>(existence)
+            .map_err(|error| invalid(Reason::StoreRoot, format!("store root: {error}")))?,
+        None => EMPTY_STORE_ROOT.to_vec(),
+    };
 
     if !ics23::verify_membership::<Hashes>(
         &stores,
@@ -291,4 +319,17 @@ fn depth(proof: &CommitmentProof) -> usize {
 
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
     CommitmentProof::decode(data).map_err(|error| invalid(Reason::Undecodable, error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn the_empty_store_root_is_the_hash_of_nothing() {
+        assert_eq!(
+            <[u8; 32]>::from(Sha256::digest(b"")),
+            super::EMPTY_STORE_ROOT
+        );
+    }
 }
