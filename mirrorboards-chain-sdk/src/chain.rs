@@ -1,7 +1,8 @@
 //! Rozmowa z węzłem przez gRPC Cosmos SDK: klienci connectrpc nad dowolnym transportem
 //! (protokół gRPC natywnie, gRPC-Web w przeglądarce). Odczyt konta, tożsamości i odwołań
-//! delegacji, odczyt wpisu magazynu z dowodem ([`Node`], ten sam dla węzła aury), wysłanie
-//! transakcji i sprawdzenie, czy weszła do bloku. Czekanie między
+//! delegacji, odczyt wpisu magazynu z dowodem ([`Node`]), konta, symulacja, wysłanie
+//! transakcji i sprawdzenie, czy weszła do bloku ([`Transactions`]); `Node` i `Transactions` są te
+//! same dla węzła aury. Czekanie między
 //! sprawdzeniami należy do wołającego, bo zegar zależy od środowiska.
 
 use buffa::Message;
@@ -17,10 +18,10 @@ use crate::proto::cosmos::auth::v1beta1::{
 use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
 use crate::proto::cosmos::base::query::v1beta1::PageRequest;
 use crate::proto::cosmos::base::tendermint::v1beta1::{
-    ABCIQueryRequest, ServiceClient as NodeClient,
+    ABCIQueryRequest, GetNodeInfoRequest, ServiceClient as NodeClient,
 };
 use crate::proto::cosmos::tx::v1beta1::{
-    BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient,
+    BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
     Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
@@ -33,11 +34,24 @@ use crate::proto::mirrorboards::installation::v1::{
 
 /// Klient węzła łańcucha Mirrorboards.
 pub struct Chain<T> {
-    auth: AuthClient<T>,
     identity: IdentityClient<T>,
     installation: InstallationClient<T>,
     node: Node<T>,
+    transactions: Transactions<T>,
+}
+
+/// Konta i transakcje łańcucha Cosmos SDK: odczyt konta, symulacja, wysłanie i sprawdzenie,
+/// czy transakcja weszła do bloku. Te same usługi `cosmos.auth.v1beta1` i `cosmos.tx.v1beta1`
+/// w węźle Mirrorboards i w węźle aury.
+pub struct Transactions<T> {
+    auth: AuthClient<T>,
     tx: ServiceClient<T>,
+}
+
+impl<T> std::fmt::Debug for Transactions<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transactions").finish_non_exhaustive()
+    }
 }
 
 /// Zapytania ABCI węzła łańcucha Cosmos SDK o wpisy magazynu, z dowodem i bez: ta sama usługa
@@ -124,42 +138,16 @@ where
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
         Self {
-            auth: AuthClient::new(transport.clone(), config.clone()),
             identity: IdentityClient::new(transport.clone(), config.clone()),
             installation: InstallationClient::new(transport.clone(), config.clone()),
             node: Node::new(transport.clone(), config.clone()),
-            tx: ServiceClient::new(transport, config),
+            transactions: Transactions::new(transport, config),
         }
     }
 
     /// Konto adresu albo `None`, gdy go nie ma.
     pub async fn account(&self, address: &str) -> Result<Option<Account>, ChainError> {
-        let request = QueryAccountRequest {
-            address: address.to_owned(),
-            ..Default::default()
-        };
-        let response = match self.auth.account(request).await {
-            Ok(response) => response.into_owned(),
-            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-
-        let any = response.account.as_option().ok_or(ChainError::Unreadable(
-            "an account answer without an account",
-        ))?;
-        if any.type_url != "/cosmos.auth.v1beta1.BaseAccount" {
-            return Err(ChainError::Unreadable(
-                "an account that is not a BaseAccount",
-            ));
-        }
-
-        let account = BaseAccount::decode_from_slice(&any.value)
-            .map_err(|_| ChainError::Unreadable("a BaseAccount that does not decode"))?;
-
-        Ok(Some(Account {
-            number: account.account_number,
-            sequence: account.sequence,
-        }))
+        self.transactions.account(address).await
     }
 
     /// Tożsamość o numerze `number` albo `None`, gdy jej nie ma.
@@ -222,7 +210,7 @@ where
     pub async fn installations(&self) -> Result<Vec<Installation>, ChainError> {
         let mut installations = Vec::new();
         let mut key = Vec::new();
-        loop {
+        for _ in 0..MAX_INSTALLATION_PAGES {
             let request = QueryInstallationsRequest {
                 pagination: PageRequest {
                     key: key.clone(),
@@ -242,6 +230,9 @@ where
                 return Ok(installations);
             }
         }
+        Err(ChainError::Unreadable(
+            "an installation list longer than the most pages a client reads",
+        ))
     }
 
     /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem ([`Node::proven`]).
@@ -252,6 +243,76 @@ where
     /// Wpis pod kluczem `key` magazynu `store` na najnowszej wysokości węzła ([`Node::latest`]).
     pub async fn latest(&self, store: &str, key: &[u8]) -> Result<Latest, ChainError> {
         self.node.latest(store, key).await
+    }
+
+    /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
+    pub async fn broadcast(&self, tx: Vec<u8>) -> Result<String, ChainError> {
+        self.transactions.broadcast(tx).await
+    }
+
+    /// Transakcja o skrócie `hash`, gdy jest już w bloku; odmowa w bloku to błąd.
+    pub async fn included(&self, hash: &str) -> Result<Option<Included>, ChainError> {
+        self.transactions.included(hash).await
+    }
+}
+
+impl<T> Transactions<T>
+where
+    T: ClientTransport + Clone,
+    <T::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
+    pub fn new(transport: T, config: ClientConfig) -> Self {
+        Self {
+            auth: AuthClient::new(transport.clone(), config.clone()),
+            tx: ServiceClient::new(transport, config),
+        }
+    }
+
+    /// Konto adresu albo `None`, gdy go nie ma.
+    pub async fn account(&self, address: &str) -> Result<Option<Account>, ChainError> {
+        let request = QueryAccountRequest {
+            address: address.to_owned(),
+            ..Default::default()
+        };
+        let response = match self.auth.account(request).await {
+            Ok(response) => response.into_owned(),
+            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+
+        let any = response.account.as_option().ok_or(ChainError::Unreadable(
+            "an account answer without an account",
+        ))?;
+        if any.type_url != "/cosmos.auth.v1beta1.BaseAccount" {
+            return Err(ChainError::Unreadable(
+                "an account that is not a BaseAccount",
+            ));
+        }
+
+        let account = BaseAccount::decode_from_slice(&any.value)
+            .map_err(|_| ChainError::Unreadable("a BaseAccount that does not decode"))?;
+
+        Ok(Some(Account {
+            number: account.account_number,
+            sequence: account.sequence,
+        }))
+    }
+
+    /// Gaz, który transakcja `tx` zużyła w symulacji na najnowszym stanie. Symulacja nie
+    /// sprawdza podpisu, ale sprawdza sekwencję i treść jak blok.
+    pub async fn simulate(&self, tx: Vec<u8>) -> Result<u64, ChainError> {
+        let request = SimulateRequest {
+            tx_bytes: tx,
+            ..Default::default()
+        };
+        let response = self.tx.simulate(request).await?.into_owned();
+        let gas = response
+            .gas_info
+            .into_option()
+            .ok_or(ChainError::Unreadable("a simulation answer without gas"))?;
+
+        Ok(gas.gas_used)
     }
 
     /// Wysyła bajty transakcji i zwraca jej skrót, gdy przeszła sprawdzenie (CheckTx).
@@ -270,6 +331,12 @@ where
             ))?;
 
         refused(&result)?;
+        // Skrót idzie dalej do `GetTx` i na terminal: tylko 64 cyfry szesnastkowe SHA-256.
+        if !is_hash(&result.txhash) {
+            return Err(ChainError::Unreadable(
+                "a transaction hash that is not 64 hexadecimal digits",
+            ));
+        }
 
         Ok(result.txhash)
     }
@@ -304,6 +371,15 @@ where
             responses: data.msg_responses,
         }))
     }
+}
+
+/// Najwięcej stron spisu instalacji, które klient czyta: węzeł, który podaje bez końca następną
+/// stronę, kończy się błędem, a nie zajętą pamięcią. Strona węzła ma domyślnie 100 wpisów.
+pub const MAX_INSTALLATION_PAGES: usize = 64;
+
+/// Czy `text` to skrót transakcji Cosmos SDK: 64 cyfry szesnastkowe.
+fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn refused(result: &TxResponse) -> Result<(), ChainError> {
@@ -361,6 +437,29 @@ where
         Self {
             node: NodeClient::new(transport, config),
         }
+    }
+
+    /// Chain-id, który węzeł podaje o sobie (`GetNodeInfo`, pole `network` CometBFT). Węzeł może
+    /// skłamać, ale tylko o sobie: odmowa po rozjeździe chroni przed pomyłką adresu, a podpisy
+    /// i tak wiążą chain-id.
+    pub async fn chain_id(&self) -> Result<String, ChainError> {
+        let response = self
+            .node
+            .get_node_info(GetNodeInfoRequest::default())
+            .await?
+            .into_owned();
+        let info = response
+            .default_node_info
+            .into_option()
+            .ok_or(ChainError::Unreadable(
+                "a node info answer without the node",
+            ))?;
+        if info.network.is_empty() {
+            return Err(ChainError::Unreadable(
+                "a node info answer without a chain-id",
+            ));
+        }
+        Ok(info.network)
     }
 
     /// Wpis pod kluczem `key` magazynu `store` na wysokości `height`, z dowodem (zapytanie ABCI
@@ -460,5 +559,16 @@ mod tests {
         let long = "x".repeat(NODE_TEXT_CHARS + 10);
         assert_eq!(bounded(&long).chars().count(), NODE_TEXT_CHARS + 1);
         assert!(bounded(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn a_transaction_hash_is_64_hexadecimal_digits() {
+        let hash = "AB".repeat(32);
+        assert!(is_hash(&hash));
+        assert!(is_hash(&hash.to_lowercase()));
+        assert!(!is_hash(&hash[1..]));
+        assert!(!is_hash(&format!("{hash}0")));
+        assert!(!is_hash(&format!("\x1b]52;c;{}", &hash[9..])));
+        assert!(!is_hash(""));
     }
 }

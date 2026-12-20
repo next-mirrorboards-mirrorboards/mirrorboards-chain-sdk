@@ -1,5 +1,6 @@
-//! Adres konta klucza: bech32 z przedrostkiem `mirrorboards` nad RIPEMD-160(SHA-256(klucz))
-//! skompresowanego klucza publicznego secp256k1, jak `sdk.AccAddress` w Go (FW-75).
+//! Adres konta klucza: bech32 z przedrostkiem łańcucha (`mirrorboards`, a w aurze `akash`) nad
+//! RIPEMD-160(SHA-256(klucz)) skompresowanego klucza publicznego secp256k1, jak `sdk.AccAddress`
+//! w Go (FW-75).
 
 use bech32::{Bech32, Hrp};
 use ripemd::Ripemd160;
@@ -13,14 +14,23 @@ pub const PREFIX: &str = "mirrorboards";
 #[error("the key is not a compressed secp256k1 public key")]
 pub struct NotAKey;
 
-/// Adres konta skompresowanego klucza publicznego secp256k1 (33 bajty).
+/// Adres konta łańcucha Mirrorboards skompresowanego klucza publicznego secp256k1 (33 bajty).
 pub fn of_key(public_key: &[u8]) -> Result<String, NotAKey> {
+    of_key_with(PREFIX, public_key)
+}
+
+/// Adres konta z przedrostkiem `prefix` skompresowanego klucza publicznego secp256k1 (33 bajty).
+///
+/// # Panics
+///
+/// Gdy `prefix` nie jest przedrostkiem bech32: przedrostki to stałe łańcuchów.
+pub fn of_key_with(prefix: &str, public_key: &[u8]) -> Result<String, NotAKey> {
     if public_key.len() != 33 || k256::PublicKey::from_sec1_bytes(public_key).is_err() {
         return Err(NotAKey);
     }
 
     let hash = Ripemd160::digest(Sha256::digest(public_key));
-    let prefix = Hrp::parse(PREFIX).expect("the prefix is a valid bech32 prefix");
+    let prefix = Hrp::parse(prefix).expect("the prefix is a valid bech32 prefix");
 
     Ok(bech32::encode::<Bech32>(prefix, &hash).expect("20 bytes fit in a bech32 address"))
 }

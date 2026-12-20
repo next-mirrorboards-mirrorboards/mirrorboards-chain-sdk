@@ -106,7 +106,8 @@ w `testdata/gas/vectors.json`.
 ## Adresy i transakcje
 
 Adres konta to bech32 z przedrostkiem `mirrorboards` nad RIPEMD-160(SHA-256(klucz)) skompresowanego
-klucza secp256k1 (`address`). Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
+klucza secp256k1 (`address::of_key`); `address::of_key_with` bierze przedrostek innego łańcucha
+(aura: `akash`). Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
 w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu; podpis to ECDSA secp256k1 nad
 SHA-256 bajtów `SignDoc`, 64 bajty r || s z niskim s. Wektory `testdata/tx/vectors.json` buduje
 i podpisuje Cosmos SDK w Go (`x/auth/tx`), a Rust musi dać te same bajty:
@@ -117,7 +118,10 @@ go test -run TestTxVectors ./mirrorboards/identity/v1 -update   # zapisuje wekto
 
 `chain` rozmawia z węzłem przez gRPC Cosmos SDK klientami connectrpc nad dowolnym transportem:
 konto, tożsamość po nazwie, wysłanie transakcji (`BROADCAST_MODE_SYNC`) i sprawdzenie, czy
-weszła do bloku. Czekanie między sprawdzeniami należy do wołającego.
+weszła do bloku. Czekanie między sprawdzeniami należy do wołającego. Konta i transakcje
+(`Transactions`: konto, symulacja z gazem, wysłanie, blok) oraz odczyt wpisu z dowodem
+i chain-id węzła (`Node`) to te same usługi Cosmos SDK w węźle aury, więc klient aury bierze je
+stąd.
 
 ## Dowody wpisów tożsamości
 
