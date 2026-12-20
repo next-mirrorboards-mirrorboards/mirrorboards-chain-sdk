@@ -12,6 +12,12 @@ import (
 // StoreKey to nazwa magazynu modułu tożsamości w magazynie łańcucha.
 const StoreKey = "identity"
 
+// MaxIdentityBytes to najdłuższa zakodowana tożsamość, którą łańcuch przyjmuje: najdłuższe numery,
+// nazwa z dwóch najdłuższych etykiet, klucz i jawny wpis usługi z najdłuższą instalacją i typem.
+// Czytelnik dowodu tożsamości (przypięcie w aurze) odrzuca dłuższe bajty przed dowodem. Wpis
+// zapieczętowany (przekrój 2) zmieni tę granicę.
+const MaxIdentityBytes = 313
+
 // Przedrostki kolekcji modułu tożsamości.
 const (
 	// IdentitiesPrefix: numer tożsamości → Identity.
