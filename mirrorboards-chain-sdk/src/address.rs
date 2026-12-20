@@ -34,3 +34,20 @@ pub fn of_key_with(prefix: &str, public_key: &[u8]) -> Result<String, NotAKey> {
 
     Ok(bech32::encode::<Bech32>(prefix, &hash).expect("20 bytes fit in a bech32 address"))
 }
+
+/// Czy `text` to adres konta z przedrostkiem `prefix` w zapisie, który tworzy [`of_key_with`]:
+/// bech32 (nie bech32m), małe litery, 20 bajtów. Inny zapis tego samego konta (wielkie litery)
+/// nie przechodzi, żeby porównanie adresów tekstem było porównaniem kont.
+pub fn is_account_with(prefix: &str, text: &str) -> bool {
+    let Ok(prefix) = Hrp::parse(prefix) else {
+        return false;
+    };
+    match bech32::decode(text) {
+        Ok((hrp, data)) => {
+            hrp == prefix
+                && data.len() == 20
+                && bech32::encode::<Bech32>(prefix, &data).is_ok_and(|again| again == text)
+        }
+        Err(_) => false,
+    }
+}

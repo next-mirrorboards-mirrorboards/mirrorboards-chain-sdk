@@ -44,6 +44,15 @@ pub fn message<M: Message + MessageName>(message: &M) -> Any {
     Any::pack(message, format!("/{}", M::FULL_NAME))
 }
 
+/// Odpakowuje odpowiedź wiadomości z transakcji w bloku: `None`, gdy `Any` ma adres innego typu
+/// albo bajty nie dekodują się jako `M`.
+pub fn response<M: Message + MessageName>(any: &Any) -> Option<M> {
+    if any.type_url != format!("/{}", M::FULL_NAME) {
+        return None;
+    }
+    M::decode_from_slice(&any.value).ok()
+}
+
 /// Buduje transakcję z wiadomościami `messages` jednego podpisującego, z limitem gazu
 /// `gas_limit` i bez opłaty, dla łańcucha `chain_id`.
 pub fn prepare(chain_id: &str, messages: Vec<Any>, signer: Signer<'_>, gas_limit: u64) -> Unsigned {

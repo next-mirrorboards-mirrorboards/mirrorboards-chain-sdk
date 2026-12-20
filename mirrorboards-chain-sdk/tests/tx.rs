@@ -68,6 +68,48 @@ fn the_address_of_a_key_is_the_one_of_the_cosmos_sdk() {
 }
 
 #[test]
+fn an_account_address_is_only_the_spelling_of_a_key_address() {
+    use bech32::{Bech32, Bech32m, Hrp};
+
+    let vectors = vectors();
+    let prefix = address::PREFIX;
+    assert!(address::is_account_with(prefix, &vectors.address));
+
+    let (_, data) = bech32::decode(&vectors.address).unwrap();
+    let hrp = Hrp::parse(prefix).unwrap();
+    let other = Hrp::parse("akash").unwrap();
+    for (text, why) in [
+        (vectors.address.to_uppercase(), "upper case"),
+        (bech32::encode::<Bech32>(other, &data).unwrap(), "another prefix"),
+        (bech32::encode::<Bech32m>(hrp, &data).unwrap(), "bech32m"),
+        (bech32::encode::<Bech32>(hrp, &[0; 32]).unwrap(), "32 bytes"),
+        (bech32::encode::<Bech32>(hrp, &data[1..]).unwrap(), "19 bytes"),
+        (vectors.address[..vectors.address.len() - 1].to_owned(), "a broken checksum"),
+        (String::new(), "empty"),
+    ] {
+        assert!(!address::is_account_with(prefix, &text), "{why}: {text}");
+    }
+    assert!(!address::is_account_with("Not A Prefix", &vectors.address));
+}
+
+#[test]
+fn a_response_unpacks_only_from_its_own_type() {
+    let request = MsgCreateIdentityRequest {
+        name: "mania".to_owned(),
+        ..Default::default()
+    };
+    let packed = tx::message(&request);
+    assert_eq!(
+        tx::response::<MsgCreateIdentityRequest>(&packed),
+        Some(request)
+    );
+    assert_eq!(tx::response::<MsgCreateOwnedIdentityRequest>(&packed), None);
+    let mut broken = packed.clone();
+    broken.value = vec![0xff].into();
+    assert_eq!(tx::response::<MsgCreateIdentityRequest>(&broken), None);
+}
+
+#[test]
 fn an_address_needs_a_compressed_secp256k1_key() {
     let key = bytes(&vectors().public_key);
 

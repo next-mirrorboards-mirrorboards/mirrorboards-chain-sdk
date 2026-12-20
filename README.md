@@ -107,7 +107,10 @@ w `testdata/gas/vectors.json`.
 
 Adres konta to bech32 z przedrostkiem `mirrorboards` nad RIPEMD-160(SHA-256(klucz)) skompresowanego
 klucza secp256k1 (`address::of_key`); `address::of_key_with` bierze przedrostek innego łańcucha
-(aura: `akash`). Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
+(aura: `akash`), a `address::is_account_with` sprawdza, że napis jest adresem w tym samym zapisie
+(bech32, małe litery, 20 bajtów), więc porównanie adresów tekstem jest porównaniem kont.
+`tx::message` pakuje wiadomość w `Any`, a `tx::response` odpakowuje odpowiedź wiadomości
+z transakcji w bloku tylko z jej własnego typu. Transakcja (`tx`) ma ciało z wiadomościami, jednego podpisującego
 w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu; podpis to ECDSA secp256k1 nad
 SHA-256 bajtów `SignDoc`, 64 bajty r || s z niskim s. Wektory `testdata/tx/vectors.json` buduje
 i podpisuje Cosmos SDK w Go (`x/auth/tx`), a Rust musi dać te same bajty:
