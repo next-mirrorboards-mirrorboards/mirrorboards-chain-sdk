@@ -11,9 +11,9 @@ base64 = { workspace = true }
 bech32 = { workspace = true }
 buffa = { workspace = true }
 buffa-types = { workspace = true, features = ["json"] }
-connectrpc = { workspace = true }
+connectrpc = { workspace = true, optional = true }
 hex = { workspace = true }
-http-body = { workspace = true }
+http-body = { workspace = true, optional = true }
 ics23 = { workspace = true }
 k256 = { workspace = true }
 prost = { workspace = true }
@@ -23,14 +23,25 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+# Klient węzła (`chain`) i kod usług proto (traity, klienci connectrpc). Bez niej crate ma same
+# reguły i typy wiadomości, bez stosu RPC i tokio, więc buduje się do przeglądarki (FW-293).
+rpc = ["dep:connectrpc", "dep:http-body"]
+
 [dev-dependencies]
 connectrpc = { workspace = true, features = ["client", "server"] }
+# Testy biorą crate z klientem węzła, także przy `cargo test -p mirrorboards-chain-sdk`.
+mirrorboards-chain-sdk = { workspace = true, features = ["rpc"] }
 http = { workspace = true }
 korea = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [build-dependencies]
 korea-build = { workspace = true }
+
+# Bez cechy `rpc` crate buduje się do przeglądarki; pilnuje tego krok heavy `browser`.
+[package.metadata.mirrorboards]
+browser = true
 
 [lints]
 workspace = true

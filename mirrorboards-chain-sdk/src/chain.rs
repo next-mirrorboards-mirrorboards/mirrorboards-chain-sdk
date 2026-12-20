@@ -11,7 +11,7 @@ use connectrpc::client::{ClientConfig, ClientTransport};
 use connectrpc::{ConnectError, ErrorCode};
 
 use crate::delegation::Revocation;
-use crate::proof::Op;
+use crate::proof::{Op, Proven};
 use crate::proto::cosmos::auth::v1beta1::{
     BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
 };
@@ -87,16 +87,6 @@ pub struct Account {
 
 /// Nagłówek odpowiedzi gRPC Cosmos SDK z wysokością stanu, na której węzeł odpowiedział.
 pub const BLOCK_HEIGHT_HEADER: &str = "x-cosmos-block-height";
-
-/// Wpis magazynu z dowodem, jak oddał go węzeł: nic tu nie jest jeszcze sprawdzone. Dowód
-/// sprawdza [`crate::proof`] korzeniem z nagłówka wysokości `height + 1`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Proven {
-    /// Wartość wpisu; pusta, gdy klucza nie ma.
-    pub value: Vec<u8>,
-    /// Operacje dowodu obecności albo nieobecności.
-    pub ops: Vec<Op>,
-}
 
 /// Wpis magazynu na najnowszej wysokości, bez dowodu, z wysokością stanu, z której pochodzi.
 #[derive(Debug, Clone, PartialEq, Eq)]

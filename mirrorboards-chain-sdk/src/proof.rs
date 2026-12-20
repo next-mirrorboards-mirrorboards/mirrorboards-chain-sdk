@@ -26,6 +26,16 @@ pub struct Op {
     pub data: Vec<u8>,
 }
 
+/// Wpis magazynu z dowodem, jak oddał go węzeł: nic tu nie jest jeszcze sprawdzone. Dowód
+/// sprawdza ten moduł korzeniem z nagłówka wysokości `height + 1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proven {
+    /// Wartość wpisu; pusta, gdy klucza nie ma.
+    pub value: Vec<u8>,
+    /// Operacje dowodu obecności albo nieobecności.
+    pub ops: Vec<Op>,
+}
+
 /// Najwięcej operacji wewnętrznych jednej ścieżki dowodu ICS23 (klucza, sąsiada albo magazynu).
 /// Drzewo AVL o 2^40 wpisach ma ścieżki najwyżej około 58; dłuższą ścieżkę odrzuca się przed
 /// liczeniem skrótów, więc węzeł, który kłamie, nie każe weryfikatorowi liczyć bez końca.

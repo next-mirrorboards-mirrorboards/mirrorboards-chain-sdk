@@ -5,6 +5,7 @@
 
 pub mod address;
 pub mod call;
+#[cfg(feature = "rpc")]
 pub mod chain;
 pub mod delegation;
 pub mod gas;

@@ -1,6 +1,6 @@
-//! Typy proto łańcucha Mirrorboards i Cosmos SDK, z klientami connectrpc, wygenerowane
-//! z jednego grafu buf workspace'u (FW-225).
+//! Typy proto łańcucha Mirrorboards i Cosmos SDK wygenerowane z jednego grafu buf workspace'u
+//! (FW-225): z cechą `rpc` także traity usług i klienci connectrpc, bez niej same wiadomości.
 
 #![allow(missing_debug_implementations)]
 
-connectrpc::include_generated!();
+include!(concat!(env!("OUT_DIR"), "/_connectrpc.rs"));
