@@ -19,6 +19,7 @@ const FILES: &[&str] = &[
     "cosmos/base/v1beta1/coin.proto",
     "cosmos/crypto/multisig/v1beta1/multisig.proto",
     "cosmos/crypto/secp256k1/keys.proto",
+    "cosmos/staking/v1beta1/staking.proto",
     "cosmos/tx/signing/v1beta1/signing.proto",
     "cosmos/tx/v1beta1/service.proto",
     "cosmos/tx/v1beta1/tx.proto",
