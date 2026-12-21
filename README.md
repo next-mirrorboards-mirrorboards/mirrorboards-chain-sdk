@@ -125,7 +125,7 @@ python3 -B testdata/gen/call.py --check    # sprawdza, czy plik się zgadza (rob
 
 ## Gaz tożsamości
 
-Łańcuch nie ma opłat, a klient daje każdej transakcji z jedną wiadomością tożsamości stały
+Łańcuch Mirrorboards nie ma opłat, a klient daje każdej transakcji z jedną wiadomością tożsamości stały
 limit `IdentityGasLimit` (200 000), bez symulacji. Transakcja, która zakłada konto nowego klucza,
 musi mieć w chwili zakładania konta jeszcze `CreateAccountGas` (100 000) gazu; zużywa w całości
 mniej, więc limit z symulacji dałby odmowę. Stałe: Go `identityv1`, Rust `gas`; wartości
@@ -140,7 +140,10 @@ klucza secp256k1 (`address::of_key`); `address::of_key_with` bierze przedrostek 
 `tx::message` pakuje wiadomość w `Any`, a `tx::response` odpakowuje odpowiedź wiadomości
 z transakcji w bloku tylko z jej własnego typu. Transakcja (`tx`) ma ciało z wiadomościami
 i wysokością `timeout_height`, po której nie wejdzie do bloku (0 = bez limitu), jednego
-podpisującego w trybie `SIGN_MODE_DIRECT` i opłatę z samym limitem gazu. Konto (`chain::Account`)
+podpisującego w trybie `SIGN_MODE_DIRECT` i opłatę: na łańcuchu Mirrorboards sam limit gazu, na
+aurze także jedną monetę (`tx::Payment`), którą płaci podpisujący albo, z `granter`, konto, które
+dało mu przydział opłat (FW-285); `payer` zostaje pusty. `tx::is_denom` i `tx::amount` to reguły
+denominacji i kwoty Cosmos, wspólne dla opłaty i ceny gazu instalacji. Konto (`chain::Account`)
 niesie wysokość stanu z nagłówka `x-cosmos-block-height` odpowiedzi węzła, bez dowodu: to podstawa
 `timeout_height`, nie fakt o łańcuchu. Węzeł, który zaniża wysokość, tylko opóźnia transakcję;
 węzeł, który ją zawyża, wydłuża jej ważność, więc granica `timeout_height` obowiązuje dopiero

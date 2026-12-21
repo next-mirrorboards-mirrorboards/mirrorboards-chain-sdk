@@ -1,7 +1,9 @@
 //! Transakcje łańcucha: ciało, informacje o podpisie i dokument do podpisu w trybie
 //! `SIGN_MODE_DIRECT`, jak `x/auth/tx` Cosmos SDK. Podpisuje się bajty dokumentu dokładnie tak,
 //! jak pójdą (FW-69): [`Unsigned`] trzyma bajty ciała i informacji o podpisie, z których
-//! powstaje i dokument, i transakcja. Łańcuch nie ma opłat, więc opłata ma tylko limit gazu.
+//! powstaje i dokument, i transakcja. Łańcuch Mirrorboards nie ma opłat: jego transakcja ma
+//! w opłacie tylko limit gazu. Transakcja aury płaci jedną monetą ([`Payment`]), z konta, które
+//! podpisuje, albo przydziałem opłat (feegrant, FW-285).
 
 use buffa::{Message, MessageName};
 use buffa_types::google::protobuf::Any;
@@ -37,6 +39,25 @@ pub struct Payment<'a> {
     pub amount: u128,
     /// Adres konta, które płaci przydziałem; `None`: płaci podpisujący.
     pub granter: Option<&'a str>,
+}
+
+/// Denominacja Cosmos: litera, potem od 2 do 127 znaków z liter, cyfr i `/:._-`.
+pub fn is_denom(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (3..=128).contains(&bytes.len())
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/:._-".contains(byte))
+}
+
+/// Kwota z zapisu dziesiętnego bez znaku i bez zer wiodących, gdy jest od 1 do 2^128 − 1.
+pub fn amount(text: &str) -> Option<u128> {
+    if text.is_empty() || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// Transakcja przed podpisem.

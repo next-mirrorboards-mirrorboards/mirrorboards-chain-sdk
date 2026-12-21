@@ -14,6 +14,7 @@ use crate::address;
 use crate::proto::cosmos::base::v1beta1::DecCoin;
 use crate::proto::mirrorboards::installation::v1::Installation;
 use crate::services;
+use crate::tx;
 
 /// Przedrostek adresów kont aury.
 pub const AURA_PREFIX: &str = "akash";
@@ -30,27 +31,13 @@ pub struct GasPrice {
 /// Cena gazu z `DecCoin` w zapisie na drucie (`LegacyDec`: wartość × 10^18), gdy jest ceną:
 /// denominacja Cosmos i liczba dziesiętna bez zer wiodących od 1 do 2^128 − 1.
 pub fn gas_price(coin: &DecCoin) -> Option<GasPrice> {
-    if !is_denom(&coin.denom)
-        || !is_digits(&coin.amount)
-        || (coin.amount.len() > 1 && coin.amount.starts_with('0'))
-    {
+    if !tx::is_denom(&coin.denom) {
         return None;
     }
-    let atto = coin.amount.parse::<u128>().ok().filter(|atto| *atto > 0)?;
     Some(GasPrice {
         denom: coin.denom.clone(),
-        atto,
+        atto: tx::amount(&coin.amount)?,
     })
-}
-
-/// Denominacja Cosmos: litera, potem od 2 do 127 znaków z liter, cyfr i `/:._-`.
-fn is_denom(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    (3..=128).contains(&bytes.len())
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1..]
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/:._-".contains(byte))
 }
 
 /// Najdłuższy adres.
