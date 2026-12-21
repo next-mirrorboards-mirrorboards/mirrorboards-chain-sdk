@@ -5,10 +5,12 @@
 //!
 //! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `CallContent` tak, jak
 //! przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Potem porównuje treść
-//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, metoda, skrót
-//! delegacji), i sprawdza długość skrótu ciała, nonce i czas. Skrót ciała porównuje
-//! [`VerifiedCall::check_body`] na końcu, gdy strażnik przeczyta ciało. Nonce wraca do
-//! strażnika, który pamięta go do [`VerifiedCall::expires`].
+//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, typ usługi,
+//! wersja wpisu katalogu i instancja strażnika, metoda, skrót delegacji), i sprawdza długość
+//! skrótu ciała, nonce i czas. Wersję i instancję dzwoniący bierze z widoku strażnika tuż przed
+//! podpisem (FW-311, FW-321): podpis przechodzi przez dokładnie jeden proces strażnika. Skrót
+//! ciała porównuje [`VerifiedCall::check_body`] na końcu, gdy strażnik przeczyta ciało. Nonce
+//! wraca do strażnika, który pamięta go do [`VerifiedCall::expires_ms`].
 //!
 //! [`screen`] robi te same sprawdzenia treści bez podpisu i bez ciała: strażnik odrzuca nim
 //! wywołanie, zanim zapyta łańcuch o klucz i zanim przeczyta ciało. Jego „tak” nic nie mówi
@@ -19,20 +21,23 @@ use base64::Engine;
 use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use buffa::Message;
-use buffa_types::google::protobuf::Timestamp;
 use k256::ecdsa::signature::{Signer, Verifier};
 use k256::ecdsa::{Signature, SigningKey};
 use sha2::{Digest, Sha256};
 
-use crate::delegation::{NANOS, SignError, instant, is_time, parse_key};
+use crate::delegation::{SignError, parse_key};
 use crate::proto::mirrorboards::identity::v1::{CallContent, CallSignature};
 
 /// Domena podpisu wywołania.
-pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v1";
-/// Najdalej od zegara strażnika, w obie strony, może leżeć czas podpisu: 60 s.
-pub const WINDOW_SECONDS: i64 = 60;
+pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v2";
+/// Najdalej przed zegarem strażnika może leżeć czas podpisu: 60 s.
+pub const PAST_MS: u64 = 60_000;
+/// Najdalej po zegarze strażnika może leżeć czas podpisu: 5 s.
+pub const FUTURE_MS: u64 = 5_000;
 /// Długość nonce: 16 bajtów.
 pub const NONCE_LENGTH: usize = 16;
+/// Długość numeru instancji strażnika: 16 bajtów.
+pub const INSTANCE_LENGTH: usize = 16;
 /// Najdłuższa wiadomość wywołania przez strażnika, w obie strony: 1 MiB treści, bez koperty
 /// i bez kompresji (FW-294, AF-Q185). Większe dane idą przez XS3 (AF-Q143).
 pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
@@ -57,19 +62,35 @@ pub struct Request<'a> {
     pub chain_id: &'a str,
     /// Pełna nazwa tożsamości usługi za strażnikiem, np. `mania/echo`.
     pub target: &'a str,
+    /// Typ usługi za strażnikiem, np. `xboards.echo.v1.Echo`.
+    pub service_type: &'a str,
+    /// Strażnik, który sprawdza wywołanie: wersja wpisu katalogu, którą obsługuje, i jego
+    /// instancja.
+    pub guard: Guard,
     /// Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
     pub method: &'a str,
     /// Bajty delegacji z nagłówka `Aura-Delegation`.
     pub delegation: &'a [u8],
 }
 
+/// Proces strażnika, dla którego dzwoniący podpisuje: wersja wpisu katalogu typu usługi, którą
+/// obsługuje, i instancja losowana przy wejściu w obsługę. Dzwoniący czyta oba z widoku
+/// strażnika tuż przed podpisem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guard {
+    /// Wersja wpisu katalogu, większa od zera.
+    pub catalog_version: u64,
+    /// Instancja strażnika.
+    pub instance: [u8; INSTANCE_LENGTH],
+}
+
 /// Wywołanie z dobrym podpisem klucza z delegacji, zgodne z żądaniem, w oknie czasu. Ciało
 /// sprawdza jeszcze [`VerifiedCall::check_body`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedCall {
     body_sha256: [u8; 32],
     nonce: [u8; NONCE_LENGTH],
-    time: Timestamp,
+    time_ms: u64,
 }
 
 impl VerifiedCall {
@@ -87,19 +108,16 @@ impl VerifiedCall {
         &self.nonce
     }
 
-    /// Czas podpisu.
-    pub fn time(&self) -> &Timestamp {
-        &self.time
+    /// Czas podpisu w milisekundach od epoki Unix.
+    pub fn time_ms(&self) -> u64 {
+        self.time_ms
     }
 
-    /// Koniec okna podpisu: później ten sam podpis i tak nie przejdzie, więc nonce można
-    /// zapomnieć.
-    pub fn expires(&self) -> Timestamp {
-        Timestamp {
-            seconds: self.time.seconds + WINDOW_SECONDS,
-            nanos: self.time.nanos,
-            ..Default::default()
-        }
+    /// Koniec okna podpisu w milisekundach od epoki Unix: później ten sam podpis i tak nie
+    /// przejdzie, więc nonce można zapomnieć.
+    pub fn expires_ms(&self) -> u64 {
+        // Czas w oknie wokół zegara strażnika jest daleko od końca u64.
+        self.time_ms.saturating_add(PAST_MS)
     }
 }
 
@@ -119,6 +137,14 @@ pub enum CallError {
     /// Podpis jest dla innej usługi (`target`).
     #[error("the call is signed for another service")]
     Target,
+    /// Podpis jest dla innego typu usługi (`service_type`).
+    #[error("the call is signed for another service type")]
+    ServiceType,
+    /// Podpis jest dla innej wersji wpisu katalogu albo innej instancji strażnika (`guard`):
+    /// dzwoniący czyta je z widoku strażnika przed podpisem i podpisuje jeszcze raz sam,
+    /// jeśli chce.
+    #[error("the call is signed for another version or instance of the guard")]
+    Guard,
     /// Podpis jest dla innej metody (`method`).
     #[error("the call is signed for another method")]
     Method,
@@ -131,7 +157,7 @@ pub enum CallError {
     /// Nonce nie ma 16 bajtów (`nonce`).
     #[error("the call nonce does not have 16 bytes")]
     Nonce,
-    /// Czasu nie ma, jest niepoprawny albo leży poza oknem (`time`).
+    /// Czasu nie ma albo leży poza oknem (`time`).
     #[error("the call time is missing or outside the window")]
     Time,
 }
@@ -156,24 +182,24 @@ pub fn decode_header(value: &str) -> Result<Vec<u8>, HeaderError> {
     HEADER.decode(value).map_err(|_| HeaderError)
 }
 
-/// Treść podpisu wywołania z bajtami delegacji `delegation` i ciałem `body` (do skrótów),
-/// czasem `time` i nonce `nonce`.
+/// Treść podpisu wywołania żądania `request` z ciałem `body` (do skrótu), czasem `time_ms`
+/// (milisekundy od epoki Unix) i nonce `nonce`.
 pub fn content(
-    chain_id: &str,
-    target: &str,
-    method: &str,
-    delegation: &[u8],
+    request: &Request<'_>,
     body: &[u8],
-    time: &Timestamp,
+    time_ms: u64,
     nonce: &[u8; NONCE_LENGTH],
 ) -> CallContent {
     CallContent {
-        chain_id: chain_id.to_owned(),
-        target: target.to_owned(),
-        method: method.to_owned(),
-        delegation_sha256: Sha256::digest(delegation).to_vec(),
+        chain_id: request.chain_id.to_owned(),
+        target: request.target.to_owned(),
+        service_type: request.service_type.to_owned(),
+        catalog_version: request.guard.catalog_version,
+        guard_instance: request.guard.instance.to_vec(),
+        method: request.method.to_owned(),
+        delegation_sha256: Sha256::digest(request.delegation).to_vec(),
         body_sha256: Sha256::digest(body).to_vec(),
-        time: time.clone().into(),
+        time_ms,
         nonce: nonce.to_vec(),
         ..Default::default()
     }
@@ -211,32 +237,32 @@ impl ScreenedCall {
     }
 }
 
-/// Sprawdza treść podpisu wywołania `signature` względem żądania `request` w chwili `now`, bez
-/// podpisu i bez ciała. Odmowa jest ostateczna; „tak” nic nie mówi o podpisie, więc wywołanie
-/// i tak przechodzi potem [`verify`].
+/// Sprawdza treść podpisu wywołania `signature` względem żądania `request` w chwili `now_ms`
+/// (milisekundy od epoki Unix), bez podpisu i bez ciała. Odmowa jest ostateczna; „tak” nic nie
+/// mówi o podpisie, więc wywołanie i tak przechodzi potem [`verify`].
 pub fn screen(
     signature: &[u8],
     request: &Request<'_>,
-    now: &Timestamp,
+    now_ms: u64,
 ) -> Result<ScreenedCall, CallError> {
     let call = envelope(signature)?;
-    check_content(&call.content, request, now).map(|verified| ScreenedCall {
+    check_content(&call.content, request, now_ms).map(|verified| ScreenedCall {
         nonce: verified.nonce,
     })
 }
 
 /// Sprawdza podpis wywołania `signature` (bajty `CallSignature`) kluczem `key` z delegacji,
-/// względem żądania `request`, w chwili `now`. Ciało sprawdza potem
-/// [`VerifiedCall::check_body`].
+/// względem żądania `request`, w chwili `now_ms` (milisekundy od epoki Unix). Ciało sprawdza
+/// potem [`VerifiedCall::check_body`].
 pub fn verify(
     signature: &[u8],
     key: &[u8],
     request: &Request<'_>,
-    now: &Timestamp,
+    now_ms: u64,
 ) -> Result<VerifiedCall, CallError> {
     let call = envelope(signature)?;
     verify_signature(key, &call.content, &call.signature)?;
-    check_content(&call.content, request, now)
+    check_content(&call.content, request, now_ms)
 }
 
 /// Koperta podpisu: ścisła, bez nieznanych pól.
@@ -250,22 +276,18 @@ fn envelope(signature: &[u8]) -> Result<CallSignature, CallError> {
     Ok(call)
 }
 
-/// Treść wywołania zgodna z żądaniem, w oknie czasu wokół `now` (włącznie z krańcami).
+/// Treść wywołania zgodna z żądaniem, z czasem od [`PAST_MS`] przed `now_ms` do [`FUTURE_MS`]
+/// po nim (włącznie z krańcami).
 fn check_content(
     content: &[u8],
     request: &Request<'_>,
-    now: &Timestamp,
+    now_ms: u64,
 ) -> Result<VerifiedCall, CallError> {
     let content = CallContent::decode_from_slice(content).map_err(|_| CallError::Decode)?;
 
-    // Treść jest ścisła, razem z czasem: weryfikator, który pomija pole, przeoczyłby
-    // ograniczenie dodane później (przegląd K8).
-    if !content.__buffa_unknown_fields.is_empty()
-        || content
-            .time
-            .as_option()
-            .is_some_and(|time| !time.__buffa_unknown_fields.is_empty())
-    {
+    // Treść jest ścisła: weryfikator, który pomija pole, przeoczyłby ograniczenie dodane
+    // później (przegląd K8).
+    if !content.__buffa_unknown_fields.is_empty() {
         return Err(CallError::Decode);
     }
 
@@ -275,6 +297,16 @@ fn check_content(
 
     if content.target != request.target {
         return Err(CallError::Target);
+    }
+
+    if content.service_type != request.service_type {
+        return Err(CallError::ServiceType);
+    }
+
+    if content.catalog_version != request.guard.catalog_version
+        || content.guard_instance[..] != request.guard.instance[..]
+    {
+        return Err(CallError::Guard);
     }
 
     if content.method != request.method {
@@ -297,20 +329,27 @@ fn check_content(
         .try_into()
         .map_err(|_| CallError::Nonce)?;
 
-    let Some(time) = content.time.as_option() else {
-        return Err(CallError::Time);
-    };
-
-    let window = i128::from(WINDOW_SECONDS) * NANOS;
-    if !is_time(time) || (instant(now) - instant(time)).abs() > window {
+    if !in_window(content.time_ms, now_ms) {
         return Err(CallError::Time);
     }
 
     Ok(VerifiedCall {
         body_sha256,
         nonce,
-        time: time.clone(),
+        time_ms: content.time_ms,
     })
+}
+
+/// Czy czas podpisu `time_ms` leży od [`PAST_MS`] przed `now_ms` do [`FUTURE_MS`] po nim;
+/// czas zero to brak czasu.
+fn in_window(time_ms: u64, now_ms: u64) -> bool {
+    time_ms != 0
+        && time_ms
+            .checked_add(PAST_MS)
+            .is_some_and(|end| end >= now_ms)
+        && now_ms
+            .checked_add(FUTURE_MS)
+            .is_none_or(|latest| time_ms <= latest)
 }
 
 fn signed_message(content: &[u8]) -> Vec<u8> {

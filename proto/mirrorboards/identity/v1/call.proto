@@ -6,8 +6,6 @@ syntax = "proto3";
 // w Rust, w SDK łańcucha (FW-186).
 package mirrorboards.identity.v1;
 
-import "google/protobuf/timestamp.proto";
-
 option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
 
 // Treść podpisu wywołania, podpisywana jako bajty. Pola idą w kolejności, w jakiej sprawdza je
@@ -19,17 +17,27 @@ message CallContent {
   // Pełna nazwa tożsamości usługi, którą woła klient, np. `mania/echo`: podpis nie przechodzi
   // do innej usługi, także tego samego typu w tej samej instalacji.
   string target = 2;
+  // Typ usługi, pełna nazwa usługi produktu z katalogu aury, np. `xboards.echo.v1.Echo` (FW-76).
+  string service_type = 3;
+  // Wersja wpisu typu w katalogu aury, z którego dzwoniący wziął opis akcji (FW-311): ta, którą
+  // strażnik podał w widoku przed podpisem. Większa od zera.
+  uint64 catalog_version = 4;
+  // Instancja strażnika, którą strażnik podał w widoku przed podpisem: 16 bajtów, losowanych
+  // przy każdym wejściu w obsługę (FW-321). Podpis przechodzi przez dokładnie jeden proces
+  // strażnika.
+  bytes guard_instance = 5;
   // Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
-  string method = 3;
+  string method = 6;
   // SHA-256 bajtów delegacji wysłanej w nagłówku `Aura-Delegation`: 32 bajty. Podpis nie
   // przechodzi z inną delegacją tego samego klucza, np. innej tożsamości (FW-115).
-  bytes delegation_sha256 = 4;
+  bytes delegation_sha256 = 7;
   // SHA-256 ciała żądania HTTP tak, jak idzie przez sieć: 32 bajty.
-  bytes body_sha256 = 5;
-  // Czas podpisu; strażnik przyjmuje go w oknie wokół swojego zegara.
-  google.protobuf.Timestamp time = 6;
+  bytes body_sha256 = 8;
+  // Czas podpisu w milisekundach od epoki Unix; strażnik przyjmuje go od 60 s przed swoim
+  // zegarem do 5 s po nim.
+  uint64 time_ms = 9;
   // Losowe bajty, które strażnik pamięta do końca okna: 16 bajtów.
-  bytes nonce = 7;
+  bytes nonce = 10;
 }
 
 // Podpisane wywołanie. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
@@ -38,6 +46,6 @@ message CallSignature {
   // Zakodowane CallContent.
   bytes content = 1;
   // Podpis kluczem z delegacji: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
-  // z niskim s; domena to `mirrorboards/identity/call/v1`.
+  // z niskim s; domena to `mirrorboards/identity/call/v2`.
   bytes signature = 2;
 }

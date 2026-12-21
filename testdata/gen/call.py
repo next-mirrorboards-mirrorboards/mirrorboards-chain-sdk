@@ -10,14 +10,16 @@ Run from the repository root:
 A client sends the call signature and the delegation as standard base64 with padding in the
 headers Aura-Signature and Aura-Delegation. The signature covers SHA-256(domain || content),
 where content are the bytes of CallContent as sent (FW-69); a verifier checks it with the
-delegated key before it decodes the content and refuses unknown fields in the envelope, in the
-content and in its time: a verifier that skips a field could miss a constraint added to the
-content later (K8 review). Then it
-compares the content with the request it sees: the chain, the target (the service behind the
-verifier), the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks
-the length of the body hash and of the nonce and the time, which lies at most WINDOW seconds
-away from the verifier's clock (inclusive). The SHA-256 of the body is compared last, after the
-body is read. The nonce goes back to the verifier: it remembers it until the time plus the window.
+delegated key before it decodes the content and refuses unknown fields in the envelope and in
+the content: a verifier that skips a field could miss a constraint added to the content later
+(K8 review). Then it compares the content with the request it sees: the chain, the target (the
+service behind the verifier), the service type, the guard (the catalog version it serves and its
+instance, both of which the client read from the guard right before signing: FW-311, FW-321),
+the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks the length
+of the body hash and of the nonce and the time in milliseconds, which lies from PAST_MS before
+the verifier's clock to FUTURE_MS after it (inclusive; zero is no time). The SHA-256 of the body
+is compared last, after the body is read. The nonce goes back to the verifier: it remembers it
+until the time plus PAST_MS.
 
 A verifier may screen a call before it asks the chain for the key: the same checks on the
 content, without the signature and the body. "screen" in a case is the outcome of that step;
@@ -31,19 +33,24 @@ import pathlib
 import sys
 
 import secp256k1
-from delegation import field_bytes, field_message, field_varint, time, timestamp, unknown_fields
+from delegation import field_bytes, field_varint, unknown_fields
 
-DOMAIN = b"mirrorboards/identity/call/v1"
+DOMAIN = b"mirrorboards/identity/call/v2"
 CHAIN_ID = "mirrorboards-test"
-WINDOW = 60
+PAST_MS = 60_000
+FUTURE_MS = 5_000
 NONCE_LENGTH = 16
+INSTANCE_LENGTH = 16
 TARGET = "mania/echo"
+SERVICE_TYPE = "xboards.echo.v1.Echo"
+CATALOG_VERSION = 3
+INSTANCE = bytes(range(0xA0, 0xA0 + INSTANCE_LENGTH))
 METHOD = "/xboards.echo.v1.Echo/Say"
 BODY = b'{"text":"dzie\xc5\x84 dobry"}'
 # The bytes sent in Aura-Delegation; the call signature only hashes them.
 DELEGATION = bytes.fromhex("0a03616263120464656c65")
 NONCE = bytes(range(1, NONCE_LENGTH + 1))
-NOW = 1_800_000_000
+NOW = 1_800_000_000_123
 
 # Test keys only: no network knows them. DEVICE_PRIVATE is the delegated key of delegation.py.
 DEVICE_PRIVATE = bytes.fromhex("3d" * 32)
@@ -53,25 +60,30 @@ OTHER_PRIVATE = bytes.fromhex("2e" * 32)
 def content(
     chain_id=CHAIN_ID,
     target=TARGET,
+    service_type=SERVICE_TYPE,
+    catalog_version=CATALOG_VERSION,
+    instance=INSTANCE,
     method=METHOD,
     delegation_sha256=None,
     body_sha256=None,
-    at=(NOW, 0),
+    at=NOW,
     nonce=NONCE,
     extra=b"",
-    at_extra=b"",
 ):
-    """The bytes of CallContent; None leaves the time out."""
+    """The bytes of CallContent; at=0 leaves the time out."""
     delegation_sha256 = hashlib.sha256(DELEGATION).digest() if delegation_sha256 is None else delegation_sha256
     body_sha256 = hashlib.sha256(BODY).digest() if body_sha256 is None else body_sha256
     return (
         field_bytes(1, chain_id.encode())
         + field_bytes(2, target.encode())
-        + field_bytes(3, method.encode())
-        + field_bytes(4, delegation_sha256)
-        + field_bytes(5, body_sha256)
-        + field_message(6, None if at is None else timestamp(*at) + at_extra)
-        + field_bytes(7, nonce)
+        + field_bytes(3, service_type.encode())
+        + field_varint(4, catalog_version)
+        + field_bytes(5, instance)
+        + field_bytes(6, method.encode())
+        + field_bytes(7, delegation_sha256)
+        + field_bytes(8, body_sha256)
+        + field_varint(9, at)
+        + field_bytes(10, nonce)
         + extra
     )
 
@@ -92,22 +104,22 @@ def header(signature_bytes):
     return base64.b64encode(signature_bytes).decode()
 
 
-def accepted(name, content_bytes, now=(NOW, 0), body=BODY, nonce=NONCE, at=(NOW, 0)):
+def accepted(name, content_bytes, now=NOW, body=BODY, nonce=NONCE, at=NOW):
     return {
         "name": name,
-        "now": time(*now),
+        "now_ms": now,
         "body": body.hex(),
         "signature": signed(content_bytes).hex(),
         "screen": "ok",
-        "result": {"nonce": nonce.hex(), "time": time(*at), "expires": time(at[0] + WINDOW, at[1])},
+        "result": {"nonce": nonce.hex(), "time_ms": at, "expires_ms": at + PAST_MS},
     }
 
 
-def refused(name, signature_bytes, error, screen=None, now=(NOW, 0), body=BODY):
+def refused(name, signature_bytes, error, screen=None, now=NOW, body=BODY):
     """A refused call; screen is the outcome of screening: the same error unless given."""
     return {
         "name": name,
-        "now": time(*now),
+        "now_ms": now,
         "body": body.hex(),
         "signature": signature_bytes.hex(),
         "screen": error if screen is None else screen,
@@ -123,15 +135,10 @@ def cases():
     return [
         accepted("valid", good),
         accepted("an empty body", empty, body=b""),
-        accepted("signed a window before now", good, now=(NOW + WINDOW, 0)),
-        accepted("signed a window after now", good, now=(NOW - WINDOW, 0)),
+        accepted("signed PAST_MS before now", good, now=NOW + PAST_MS),
+        accepted("signed FUTURE_MS after now", good, now=NOW - FUTURE_MS),
         # A repeated field: the last one wins (the protobuf rule), and the signature covers both.
         accepted("chain_id twice, the last one wins", field_bytes(1, b"mirrorboards-other") + good),
-        accepted(
-            "a time with nanos",
-            content(at=(NOW, 500)),
-            at=(NOW, 500),
-        ),
 
         # Screening does not check the signature: a good content passes it.
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature", screen="ok"),
@@ -153,18 +160,30 @@ def cases():
             for kind, extra in unknown_fields()
         ],
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
-        # The content is strict too, its time included.
+        # The content is strict too.
         *[
             refused(f"unknown field in the content: {kind}", signed(content(extra=extra)), "decode")
             for kind, extra in unknown_fields()
         ],
         # The field chain_id (1) with the wire type varint instead of length-delimited.
         refused("chain_id with the wrong wire type", signed(field_varint(1, 7) + content(chain_id="")), "decode"),
-        refused("unknown field in the time", signed(content(at_extra=field_varint(15, 7))), "decode"),
+        # The time (9) as length-delimited, as the Timestamp message of the first version was.
+        refused("the time as a message", signed(content(at=0) + field_bytes(9, field_varint(1, NOW // 1000))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),
         refused("another service", signed(content(target="acme/echo")), "target"),
         refused("the namespace of the service", signed(content(target="mania")), "target"),
+        refused("no service type", signed(content(service_type="")), "service_type"),
+        refused("another service type", signed(content(service_type="xboards.echo.v1.Other")), "service_type"),
+        # The version and the instance of the guard: one error, which the guard names with what it
+        # serves; the client reads them again from the guard and signs again only if it wants.
+        refused("another catalog version", signed(content(catalog_version=CATALOG_VERSION + 1)), "guard"),
+        refused("an older catalog version", signed(content(catalog_version=CATALOG_VERSION - 1)), "guard"),
+        refused("no catalog version", signed(content(catalog_version=0)), "guard"),
+        refused("another guard instance", signed(content(instance=bytes(INSTANCE_LENGTH))), "guard"),
+        refused("no guard instance", signed(content(instance=b"")), "guard"),
+        refused("guard instance of 15 bytes", signed(content(instance=INSTANCE[:15])), "guard"),
+        refused("guard instance of 17 bytes", signed(content(instance=INSTANCE + b"\x11")), "guard"),
         refused("other method", signed(content(method="/xboards.echo.v1.Echo/Watch")), "method"),
         refused("other delegation", signed(content(delegation_sha256=hashlib.sha256(b"other").digest())), "delegation"),
         refused("delegation hash of 31 bytes", signed(content(delegation_sha256=hashlib.sha256(DELEGATION).digest()[:31])), "delegation"),
@@ -172,11 +191,11 @@ def cases():
         refused("no nonce", signed(content(nonce=b"")), "nonce"),
         refused("nonce of 15 bytes", signed(content(nonce=NONCE[:15])), "nonce"),
         refused("nonce of 17 bytes", signed(content(nonce=NONCE + b"\x11")), "nonce"),
-        refused("no time", signed(content(at=None)), "time"),
-        refused("nanos out of range", signed(content(at=(NOW, 1_000_000_000))), "time"),
-        refused("negative nanos", signed(content(at=(NOW, -1))), "time"),
-        refused("signed more than a window before now", signed(good), "time", now=(NOW + WINDOW, 1)),
-        refused("signed more than a window after now", signed(good), "time", now=(NOW - WINDOW - 1, 999_999_999)),
+        refused("no time", signed(content(at=0)), "time"),
+        refused("signed 1 ms more than PAST_MS before now", signed(good), "time", now=NOW + PAST_MS + 1),
+        refused("signed 1 ms more than FUTURE_MS after now", signed(good), "time", now=NOW - FUTURE_MS - 1),
+        refused("a time in seconds", signed(content(at=NOW // 1000)), "time"),
+        refused("the largest time", signed(content(at=2**64 - 1)), "time"),
         # The body is compared last, after the body is read: screening cannot see it.
         refused("other body", signed(good), "body", screen="ok", body=b'{"text":"dobranoc"}'),
     ]
@@ -209,10 +228,15 @@ def vectors():
         "domain": DOMAIN.decode(),
         "chain_id": CHAIN_ID,
         "target": TARGET,
+        "service_type": SERVICE_TYPE,
+        "catalog_version": CATALOG_VERSION,
+        "guard_instance": INSTANCE.hex(),
         "method": METHOD,
         "delegation": DELEGATION.hex(),
-        "window_seconds": WINDOW,
+        "past_ms": PAST_MS,
+        "future_ms": FUTURE_MS,
         "nonce_length": NONCE_LENGTH,
+        "instance_length": INSTANCE_LENGTH,
         "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
         "signing": {
             "private_key": DEVICE_PRIVATE.hex(),

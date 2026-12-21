@@ -104,17 +104,23 @@ python3 -B testdata/gen/grant_request.py --check    # sprawdza, czy plik się zg
 
 Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).
 `CallSignature` niesie bajty `CallContent` i podpis: secp256k1, 64 bajty r || s z niskim s, nad
-SHA-256(`mirrorboards/identity/call/v1` || bajty treści). Treść to chain-id Mirrorboards, cel
-(pełna nazwa tożsamości usługi, np. `mania/echo`), ścieżka metody, SHA-256 bajtów delegacji
-z `Aura-Delegation`, SHA-256 ciała żądania HTTP, czas i 16 losowych bajtów nonce. Chain-id i cel
-sprawiają, że podpis nie przechodzi do innej sieci ani do innej usługi, także tego samego typu;
-skrót delegacji, że nie przechodzi z inną delegacją tego samego klucza (FW-115).
+SHA-256(`mirrorboards/identity/call/v2` || bajty treści). Treść to chain-id Mirrorboards, cel
+(pełna nazwa tożsamości usługi, np. `mania/echo`), typ usługi, wersja wpisu katalogu, którą
+obsługuje strażnik (FW-311), 16-bajtowa instancja uruchomienia strażnika (FW-321), ścieżka
+metody (`/<typ>/<metoda>`), SHA-256 bajtów delegacji z `Aura-Delegation`, SHA-256 ciała żądania
+HTTP, czas w milisekundach Unix i 16 losowych bajtów nonce. Chain-id i cel sprawiają, że podpis
+nie przechodzi do innej sieci ani do innej usługi, także tego samego typu; typ, wersja
+i instancja, że nie przechodzi do innego kodu usługi ani do innego uruchomienia strażnika, także
+po restarcie z pustą pamięcią nonce; skrót delegacji, że nie przechodzi z inną delegacją tego
+samego klucza (FW-115).
 
 Klient wysyła podpis w nagłówku `Aura-Signature`, a delegację w `Aura-Delegation`, oba jako
 standardowy base64 z dopełnieniem w postaci kanonicznej (`encode_header`, `decode_header`).
 Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowaniem treści, potem
-łańcuch, cel (usługa za strażnikiem), metodę i skrót delegacji względem żądania, które widzi,
-długość skrótu ciała i nonce i czas: najwyżej 60 s od zegara strażnika w obie strony, włącznie.
+łańcuch, cel (usługa za strażnikiem), typ, wersję i instancję (`call::Guard`; inne to
+`CallError::Guard`), metodę i skrót delegacji względem żądania, które widzi, długość skrótu ciała
+i nonce i czas: od `PAST_MS` (60 s) przed zegarem strażnika do `FUTURE_MS` (5 s) po nim,
+włącznie.
 Ani koperta, ani treść (razem z czasem) nie może mieć nieznanych pól. Skrót ciała porównuje `VerifiedCall::check_body` na
 końcu, gdy strażnik przeczyta ciało. `call::screen` robi te same sprawdzenia treści bez podpisu
 i bez ciała: strażnik odrzuca nim wywołanie, zanim zapyta łańcuch o klucz, a nonce z niego

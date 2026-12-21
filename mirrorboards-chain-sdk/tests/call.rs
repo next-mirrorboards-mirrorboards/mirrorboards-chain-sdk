@@ -1,8 +1,7 @@
 //! Podpisy wywołań na wektorach `testdata/call/vectors.json` z niezależnego generatora.
 
 use buffa::Message;
-use buffa_types::google::protobuf::Timestamp;
-use mirrorboards_chain_sdk::call::{self, CallError, Request};
+use mirrorboards_chain_sdk::call::{self, CallError, Guard, Request};
 use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::CallContent;
 use serde::Deserialize;
 
@@ -12,10 +11,15 @@ struct Vectors {
     domain: String,
     chain_id: String,
     target: String,
+    service_type: String,
+    catalog_version: u64,
+    guard_instance: String,
     method: String,
     delegation: String,
-    window_seconds: i64,
+    past_ms: u64,
+    future_ms: u64,
     nonce_length: usize,
+    instance_length: usize,
     key: String,
     signing: Signing,
     headers: Vec<Header>,
@@ -42,7 +46,7 @@ struct Header {
 #[serde(deny_unknown_fields)]
 struct Case {
     name: String,
-    now: Time,
+    now_ms: u64,
     body: String,
     signature: String,
     screen: String,
@@ -50,19 +54,12 @@ struct Case {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Time {
-    seconds: i64,
-    nanos: i32,
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Outcome {
     Accepted {
         nonce: String,
-        time: Time,
-        expires: Time,
+        time_ms: u64,
+        expires_ms: u64,
     },
     Refused {
         error: String,
@@ -81,11 +78,15 @@ fn vectors() -> Vectors {
     vectors
 }
 
-fn timestamp(time: &Time) -> Timestamp {
-    Timestamp {
-        seconds: time.seconds,
-        nanos: time.nanos,
-        ..Default::default()
+impl Vectors {
+    fn guard(&self) -> Guard {
+        Guard {
+            catalog_version: self.catalog_version,
+            instance: hex::decode(&self.guard_instance)
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        }
     }
 }
 
@@ -95,6 +96,8 @@ fn error_name(error: CallError) -> &'static str {
         CallError::Decode => "decode",
         CallError::ChainId => "chain_id",
         CallError::Target => "target",
+        CallError::ServiceType => "service_type",
+        CallError::Guard => "guard",
         CallError::Method => "method",
         CallError::Delegation => "delegation",
         CallError::Body => "body",
@@ -107,8 +110,10 @@ fn error_name(error: CallError) -> &'static str {
 fn the_vectors_use_the_constants_of_the_sdk() {
     let vectors = vectors();
     assert_eq!(vectors.domain.as_bytes(), call::DOMAIN);
-    assert_eq!(vectors.window_seconds, call::WINDOW_SECONDS);
+    assert_eq!(vectors.past_ms, call::PAST_MS);
+    assert_eq!(vectors.future_ms, call::FUTURE_MS);
     assert_eq!(vectors.nonce_length, call::NONCE_LENGTH);
+    assert_eq!(vectors.instance_length, call::INSTANCE_LENGTH);
 }
 
 #[test]
@@ -120,6 +125,8 @@ fn calls_follow_the_vectors() {
     let request = Request {
         chain_id: &vectors.chain_id,
         target: &vectors.target,
+        service_type: &vectors.service_type,
+        guard: vectors.guard(),
         method: &vectors.method,
         delegation: &delegation,
     };
@@ -127,9 +134,9 @@ fn calls_follow_the_vectors() {
     for case in &vectors.cases {
         let body = hex::decode(&case.body).unwrap();
         let signature = hex::decode(&case.signature).unwrap();
-        let now = timestamp(&case.now);
+        let now = case.now_ms;
 
-        let screened = call::screen(&signature, &request, &now);
+        let screened = call::screen(&signature, &request, now);
         assert_eq!(
             screened
                 .as_ref()
@@ -139,14 +146,14 @@ fn calls_follow_the_vectors() {
             case.name
         );
 
-        let got = call::verify(&signature, &key, &request, &now)
+        let got = call::verify(&signature, &key, &request, now)
             .and_then(|verified| verified.check_body(&body).map(|()| verified));
 
         match &case.result {
             Outcome::Accepted {
                 nonce,
-                time,
-                expires,
+                time_ms,
+                expires_ms,
             } => {
                 let verified =
                     got.unwrap_or_else(|error| panic!("{}: refused with {error}", case.name));
@@ -157,8 +164,8 @@ fn calls_follow_the_vectors() {
                     "{}: screened nonce",
                     case.name
                 );
-                assert_eq!(*verified.time(), timestamp(time), "{}", case.name);
-                assert_eq!(verified.expires(), timestamp(expires), "{}", case.name);
+                assert_eq!(verified.time_ms(), *time_ms, "{}", case.name);
+                assert_eq!(verified.expires_ms(), *expires_ms, "{}", case.name);
             }
             Outcome::Refused { error } => match got {
                 Ok(_) => panic!("{}: accepted, want {error}", case.name),
@@ -201,47 +208,50 @@ fn content_hashes_the_body_and_a_signed_call_verifies() {
     let vectors = vectors();
     let private_key = hex::decode(&vectors.signing.private_key).unwrap();
     let key = hex::decode(&vectors.key).unwrap();
-    let now = Timestamp {
-        seconds: 1_800_000_000,
-        ..Default::default()
-    };
+    let now = 1_800_000_000_000;
     let nonce = [7u8; call::NONCE_LENGTH];
     let body = b"body";
 
-    let delegation = b"delegation";
-
-    let content = call::content(
-        &vectors.chain_id,
-        "mania/echo",
-        &vectors.method,
-        delegation,
-        body,
-        &now,
-        &nonce,
-    );
-    let signed = call::sign(&content, &private_key).unwrap();
     let request = Request {
         chain_id: &vectors.chain_id,
         target: "mania/echo",
+        service_type: &vectors.service_type,
+        guard: vectors.guard(),
         method: &vectors.method,
-        delegation,
+        delegation: b"delegation",
     };
+    let content = call::content(&request, body, now, &nonce);
+    let signed = call::sign(&content, &private_key).unwrap();
     assert_eq!(
-        call::screen(&signed, &request, &now).unwrap().nonce(),
+        call::screen(&signed, &request, now).unwrap().nonce(),
         &nonce
     );
-    let verified = call::verify(&signed, &key, &request, &now).unwrap();
+    let verified = call::verify(&signed, &key, &request, now).unwrap();
     verified.check_body(body).unwrap();
     assert_eq!(verified.check_body(b"other"), Err(CallError::Body));
     assert_eq!(verified.nonce(), &nonce);
+    assert_eq!(verified.time_ms(), now);
+    assert_eq!(verified.expires_ms(), now + call::PAST_MS);
 
     let other = Request {
         delegation: b"another delegation",
         ..request
     };
     assert_eq!(
-        call::verify(&signed, &key, &other, &now),
+        call::verify(&signed, &key, &other, now),
         Err(CallError::Delegation)
+    );
+    // Ten sam podpis u innego procesu strażnika: inna instancja to odmowa przed podpisem.
+    let restarted = Request {
+        guard: Guard {
+            instance: [0; call::INSTANCE_LENGTH],
+            ..request.guard
+        },
+        ..request
+    };
+    assert_eq!(
+        call::screen(&signed, &restarted, now),
+        Err(CallError::Guard)
     );
 }
 
