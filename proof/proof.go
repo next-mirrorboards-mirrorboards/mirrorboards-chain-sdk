@@ -122,13 +122,14 @@ func VerifyMembership(root []byte, store string, ops []Op, key, value []byte) er
 	return nil
 }
 
-// EmptyStoreRoot to korzeń pustego drzewa IAVL: sha256 pustego ciągu. Dowód nieistnienia klucza
-// w pustym magazynie nie ma sąsiadów, a magazyn ma w drzewie magazynów ten korzeń.
-var EmptyStoreRoot = func() []byte { sum := sha256.Sum256(nil); return sum[:] }()
+// emptyStoreRoot to korzeń pustego drzewa IAVL: sha256 pustego ciągu. Dowód nieistnienia klucza
+// w pustym magazynie nie ma sąsiadów, a magazyn ma w drzewie magazynów ten korzeń. Tablica, nie
+// wycinek: nikt w procesie nie zmieni korzenia, z którym brak przechodzi bez sąsiadów.
+var emptyStoreRoot = sha256.Sum256(nil)
 
 // VerifyNonMembership sprawdza, że magazyn store łańcucha o korzeniu root nie ma klucza key.
 // Dowód bez sąsiadów dowodzi braku tylko wtedy, gdy magazyn jest pusty, czyli gdy korzeń łańcucha
-// ma go z korzeniem EmptyStoreRoot (sprawdza to open). Brak całego magazynu nie ma dowodu.
+// ma go z korzeniem pustego drzewa IAVL (sprawdza to open). Brak całego magazynu nie ma dowodu.
 func VerifyNonMembership(root []byte, store string, ops []Op, key []byte) error {
 	leaf, storeRoot, err := open(root, store, ops, key, false)
 	if err != nil {
@@ -200,7 +201,8 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 
 	// Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
 	// nieistnienia, a bez sąsiadów to korzeń pustego magazynu.
-	storeRoot := EmptyStoreRoot
+	empty := emptyStoreRoot
+	storeRoot := empty[:]
 	if nonexist := leaf.GetNonexist(); nonexist == nil || nonexist.GetLeft() != nil || nonexist.GetRight() != nil {
 		storeRoot, err = leaf.Calculate()
 		if err != nil {
