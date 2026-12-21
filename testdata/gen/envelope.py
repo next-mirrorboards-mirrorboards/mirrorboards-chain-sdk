@@ -76,6 +76,10 @@ def cases():
     fill = FORMAT["most_bytes"] - len(envelope(body=b"a" * 24)) + 24
     yield {"name": "one byte over the size of the format", "hex": envelope(body=b"a" * (fill + 1)), "error": "TooLarge"}
     yield {"name": "at the size of the format", "hex": envelope(body=b"a" * fill), "suite": 1, "epoch": 7, "body": b"a" * fill}
+    # Bez sprawdzenia kolejności te dwie koperty dotarłyby do ponownego kodowania, które wymaga
+    # rosnących kluczy (panika na danych z zewnątrz).
+    yield {"name": "keys of the format out of order", "hex": cmap([(uint(1), uint(1)), (uint(2), uint(1)), (uint(3), uint(7)), (uint(5), uint(0)), (uint(4), bstr(b""))]), "error": "Malformed"}
+    yield {"name": "a repeated key of the format", "hex": cmap([(uint(1), uint(1)), (uint(2), uint(1)), (uint(3), uint(7)), (uint(4), bstr(b"")), (uint(4), bstr(b""))]), "error": "Malformed"}
     yield {"name": "an unknown key of the format", "hex": cmap([(uint(1), uint(1)), (uint(2), uint(1)), (uint(3), uint(7)), (uint(4), bstr(b"")), (uint(5), uint(0))]), "error": "Malformed"}
 
 
