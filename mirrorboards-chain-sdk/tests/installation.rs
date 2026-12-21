@@ -1,6 +1,7 @@
 //! Reguły wpisu instalacji na wspólnych wektorach `testdata/installation/vectors.json`.
 
 use mirrorboards_chain_sdk::installation;
+use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::DecCoin;
 use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::Installation;
 use serde::Deserialize;
 
@@ -32,6 +33,15 @@ struct Entry {
 struct Fields {
     chain_id: String,
     aura: String,
+    fee_granter: String,
+    gas_price: Option<Price>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Price {
+    denom: String,
+    amount: String,
 }
 
 fn vectors() -> Vectors {
@@ -67,6 +77,17 @@ fn installations_follow_the_vectors() {
         let entry = Installation {
             chain_id: case.installation.chain_id.clone(),
             aura: case.installation.aura.clone(),
+            fee_granter: case.installation.fee_granter.clone(),
+            gas_price: case
+                .installation
+                .gas_price
+                .clone()
+                .map(|price| DecCoin {
+                    denom: price.denom,
+                    amount: price.amount,
+                    ..Default::default()
+                })
+                .into(),
             ..Default::default()
         };
         assert_eq!(
@@ -76,5 +97,39 @@ fn installations_follow_the_vectors() {
             case.installation.chain_id,
             case.installation.aura
         );
+    }
+}
+
+#[test]
+fn a_gas_price_is_read_in_its_wire_form() {
+    let price = |amount: &str| {
+        installation::gas_price(&DecCoin {
+            denom: "uakt".to_owned(),
+            amount: amount.to_owned(),
+            ..Default::default()
+        })
+    };
+    assert_eq!(
+        price("25000000000000000"),
+        Some(installation::GasPrice {
+            denom: "uakt".to_owned(),
+            atto: 25_000_000_000_000_000,
+        })
+    );
+    assert_eq!(
+        price(&u128::MAX.to_string()).map(|p| p.atto),
+        Some(u128::MAX)
+    );
+    for amount in [
+        "",
+        "0",
+        "025",
+        "-1",
+        "+1",
+        "0.025",
+        "1e18",
+        "340282366920938463463374607431768211456",
+    ] {
+        assert_eq!(price(amount), None, "{amount:?}");
     }
 }

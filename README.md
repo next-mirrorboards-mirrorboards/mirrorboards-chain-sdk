@@ -35,8 +35,12 @@ instalacji (FW-13): od 1 do 50 znaków tej samej gramatyki co etykieta. Typ to p
 
 ## Wpis spisu instalacji
 
-`Installation{chain_id, aura}` (FW-13): chain-id to instalacja z reguł wpisu usługi, `aura` to
-adres gRPC węzła jej aura chaina. Adres to `http://` albo `https://`, host i opcjonalny port,
+`Installation{chain_id, aura, fee_granter, gas_price}` (FW-13, FW-285): chain-id to instalacja
+z reguł wpisu usługi, `aura` to adres gRPC węzła jej aura chaina, `fee_granter` to kanoniczny
+adres konta aury płatnika (bech32 `akash`, małe litery, 20 bajtów), a `gas_price` to dodatnia
+`DecCoin` w denominacji Cosmos, na drucie wartość × 10^18 mieszcząca się w 128 bitach
+(`installation::gas_price` w Rust). Sufit ceny (`Params.max_gas_price`) sprawdza łańcuch
+(`installationv1.ValidateGasPrice`); klient nie ma jego kopii. Adres to `http://` albo `https://`, host i opcjonalny port,
 bez ścieżki, zapytania, fragmentu i userinfo, cały najwyżej 256 bajtów; host to nazwa DNS
 małymi literami (etykiety od 1 do 63 znaków, ostatnia nie z samych cyfr) albo IPv4 bez zer
 wiodących; port od 1 do 65535 bez zer wiodących. Go: `installation.IsEndpoint` i `installationv1.ValidateInstallation`,

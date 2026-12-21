@@ -1,5 +1,5 @@
 {
-  "description": "Reguły wpisu instalacji (FW-13): adresy i całe wpisy. Plik pisany ręcznie; sprawdzają go testy Go (pakiet installation) i Rust (moduł installation).",
+  "description": "Reguły wpisu instalacji (FW-13, FW-285): adresy i całe wpisy; cena gazu w zapisie na drucie (LegacyDec: wartość × 10^18). Plik pisany ręcznie; sprawdzają go testy Go (pakiet installation) i Rust (moduł installation).",
   "endpoints": [
     {
       "input": "http://127.0.0.1:9190",
@@ -186,37 +186,226 @@
     {
       "installation": {
         "chain_id": "aura-localnet",
-        "aura": "http://127.0.0.1:9190"
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
       },
       "valid": true
     },
     {
       "installation": {
         "chain_id": "Aura",
-        "aura": "http://127.0.0.1:9190"
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
       },
       "valid": false
     },
     {
       "installation": {
         "chain_id": "",
-        "aura": "http://127.0.0.1:9190"
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
       },
       "valid": false
     },
     {
       "installation": {
         "chain_id": "aura-localnet",
-        "aura": ""
+        "aura": "",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
       },
       "valid": false
     },
     {
       "installation": {
         "chain_id": "aura-localnet",
-        "aura": "127.0.0.1:9190"
+        "aura": "127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
       },
       "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "mirrorboards1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc57ulvzy",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "AKASH1QYPQXPQ9QCRSSZG2PVXQ6RS0ZQG3YYC5JEPELX",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc589346y",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyccr88n0",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5qqqqqqqqqqqqqqqqqqqqyzz0ge",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "25000000000000000"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx"
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "1"
+        }
+      },
+      "valid": true
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "340282366920938463463374607431768211455"
+        }
+      },
+      "valid": true
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "uakt",
+          "amount": "340282366920938463463374607431768211456"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "1akt",
+          "amount": "1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "",
+          "amount": "1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "installation": {
+        "chain_id": "aura-localnet",
+        "aura": "http://127.0.0.1:9190",
+        "fee_granter": "akash1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5jepelx",
+        "gas_price": {
+          "denom": "ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2",
+          "amount": "1"
+        }
+      },
+      "valid": true
     }
   ]
 }

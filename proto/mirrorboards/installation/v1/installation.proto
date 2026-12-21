@@ -3,15 +3,23 @@ syntax = "proto3";
 // Spis instalacji Aury (FW-13).
 package mirrorboards.installation.v1;
 
+import "cosmos/base/v1beta1/coin.proto";
+
 option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/installation/v1;installationv1";
 
-// Instalacja Aury w spisie: jej aura chain i punkt dostępu do niego.
+// Instalacja Aury w spisie: jej aura chain, punkt dostępu do niego i płatnik opłat (FW-285).
 message Installation {
   // Chain-id aura chaina instalacji; tak wpis usługi wskazuje instalację.
   string chain_id = 1;
   // Adres gRPC węzła aura chaina, np. `https://aura.example.org:9090`: schemat, host
   // i opcjonalny port, bez ścieżki.
   string aura = 2;
+  // Adres konta aury, które płaci przydziałem opłat (feegrant) za zapisy polityk i przypięcia
+  // kont aury tej instalacji (FW-285): bech32 `akash`, małe litery, 20 bajtów.
+  string fee_granter = 3;
+  // Cena gazu, po której konta aury tej instalacji płacą opłatę: dodatnia, nie wyższa niż
+  // `Params.max_gas_price` i w jego denominacji.
+  cosmos.base.v1beta1.DecCoin gas_price = 4;
 }
 
 // Parametry spisu.
@@ -19,4 +27,7 @@ message Params {
   // Numer tożsamości operatora sieci: tylko klucz, który nią zarządza, zmienia spis (FW-13).
   // Zero: spisu nie zmienia nikt.
   uint64 operator = 1;
+  // Najwyższa cena gazu wpisu instalacji: dodatnia, zmienia ją tylko genesis albo aktualizacja
+  // łańcucha, nie wiadomość. Ogranicza opłatę, którą operator sieci może kazać płacić.
+  cosmos.base.v1beta1.DecCoin max_gas_price = 2;
 }

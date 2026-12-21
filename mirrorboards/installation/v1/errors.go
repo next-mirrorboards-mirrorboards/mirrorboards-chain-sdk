@@ -15,4 +15,6 @@ var (
 	ErrNotOperator         = errorsmod.Register(Codespace, 3, "signer is not the network operator")
 	ErrNotFound            = errorsmod.RegisterWithGRPCCode(Codespace, 4, codes.NotFound, "installation not found")
 	ErrInvalidGenesis      = errorsmod.Register(Codespace, 5, "invalid genesis state")
+	ErrInvalidParams       = errorsmod.Register(Codespace, 6, "invalid params")
+	ErrGasPrice            = errorsmod.Register(Codespace, 7, "gas price outside the ceiling")
 )

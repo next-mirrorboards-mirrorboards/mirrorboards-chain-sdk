@@ -5,11 +5,53 @@
 //! i opcjonalny port, bez ścieżki, zapytania, fragmentu i userinfo, cały najwyżej 256 bajtów.
 //! Host to nazwa DNS małymi literami (etykiety od 1 do 63 znaków a-z, 0-9 i '-', bez '-' na
 //! krańcach, ostatnia nie z samych cyfr) albo adres IPv4 w zapisie dziesiętnym bez zer
-//! wiodących. Port to liczba od 1 do 65535 bez zer wiodących. Te same reguły ma pakiet Go
-//! `installation`; wektory: `testdata/installation/vectors.json`.
+//! wiodących. Port to liczba od 1 do 65535 bez zer wiodących. Płatnik to kanoniczny adres konta aury, a cena gazu dodatnia `DecCoin` w denominacji Cosmos
+//! (FW-285); sufitu ceny pilnuje łańcuch, nie klient (M3). Te same reguły ma pakiet Go
+//! `installation` z `installationv1.ValidateInstallation`; wektory:
+//! `testdata/installation/vectors.json`.
 
+use crate::address;
+use crate::proto::cosmos::base::v1beta1::DecCoin;
 use crate::proto::mirrorboards::installation::v1::Installation;
 use crate::services;
+
+/// Przedrostek adresów kont aury.
+pub const AURA_PREFIX: &str = "akash";
+
+/// Cena gazu wpisu instalacji.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GasPrice {
+    /// Denominacja opłaty.
+    pub denom: String,
+    /// Cena w jednostkach 10^-18 denominacji za jednostkę gazu, większa od zera.
+    pub atto: u128,
+}
+
+/// Cena gazu z `DecCoin` w zapisie na drucie (`LegacyDec`: wartość × 10^18), gdy jest ceną:
+/// denominacja Cosmos i liczba dziesiętna bez zer wiodących od 1 do 2^128 − 1.
+pub fn gas_price(coin: &DecCoin) -> Option<GasPrice> {
+    if !is_denom(&coin.denom)
+        || !is_digits(&coin.amount)
+        || (coin.amount.len() > 1 && coin.amount.starts_with('0'))
+    {
+        return None;
+    }
+    let atto = coin.amount.parse::<u128>().ok().filter(|atto| *atto > 0)?;
+    Some(GasPrice {
+        denom: coin.denom.clone(),
+        atto,
+    })
+}
+
+/// Denominacja Cosmos: litera, potem od 2 do 127 znaków z liter, cyfr i `/:._-`.
+fn is_denom(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    (3..=128).contains(&bytes.len())
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/:._-".contains(byte))
+}
 
 /// Najdłuższy adres.
 pub const MAX_ENDPOINT_LENGTH: usize = 256;
@@ -40,7 +82,13 @@ pub fn is_endpoint(s: &str) -> bool {
 
 /// Mówi, czy wpis instalacji jest poprawny.
 pub fn is_installation(installation: &Installation) -> bool {
-    services::is_installation(&installation.chain_id) && is_endpoint(&installation.aura)
+    services::is_installation(&installation.chain_id)
+        && is_endpoint(&installation.aura)
+        && address::is_account_with(AURA_PREFIX, &installation.fee_granter)
+        && installation
+            .gas_price
+            .as_option()
+            .is_some_and(|price| gas_price(price).is_some())
 }
 
 fn is_digits(s: &str) -> bool {
