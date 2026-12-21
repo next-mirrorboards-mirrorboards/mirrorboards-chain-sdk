@@ -1,7 +1,10 @@
 package installationv1
 
 import (
+	"math/big"
+
 	errorsmod "cosmossdk.io/errors"
+	"cosmossdk.io/math"
 
 	"github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
@@ -40,10 +43,23 @@ func ValidateInstallation(entry Installation) error {
 	return nil
 }
 
-// ValidateParams sprawdza parametry spisu: sufit ceny gazu to dodatnia cena.
+// mostGasPrice to installation.MostGasPrice jako cena: wartość × 10^-18.
+var mostGasPrice = math.LegacyNewDecFromBigIntWithPrec(new(big.Int).SetUint64(installation.MostGasPrice), math.LegacyPrecision)
+
+// ValidateParams sprawdza parametry spisu: sufit ceny gazu to dodatnia cena w
+// installation.FeeDenom nie wyżej niż installation.MostGasPrice (FW-301), więc genesis ani
+// zmiana parametrów nie dopuści wpisu, za który demon skarbca nie podpisze opłaty.
 func ValidateParams(params Params) error {
 	if !IsPrice(params.MaxGasPrice) {
 		return errorsmod.Wrapf(ErrInvalidParams, "max gas price %v is not a positive price", params.MaxGasPrice)
+	}
+
+	if params.MaxGasPrice.Denom != installation.FeeDenom {
+		return errorsmod.Wrapf(ErrInvalidParams, "max gas price %v is not in %s", params.MaxGasPrice, installation.FeeDenom)
+	}
+
+	if params.MaxGasPrice.Amount.GT(mostGasPrice) {
+		return errorsmod.Wrapf(ErrInvalidParams, "max gas price %v is above the most gas price %s%s", params.MaxGasPrice, mostGasPrice, installation.FeeDenom)
 	}
 
 	return nil

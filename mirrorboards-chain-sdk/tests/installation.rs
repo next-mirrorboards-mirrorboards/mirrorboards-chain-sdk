@@ -10,8 +10,18 @@ use serde::Deserialize;
 struct Vectors {
     #[allow(dead_code)]
     description: String,
+    fee_ceiling: FeeCeiling,
     endpoints: Vec<Endpoint>,
     installations: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FeeCeiling {
+    denom: String,
+    most_gas_price: String,
+    most_gas: u64,
+    most_fee: String,
 }
 
 #[derive(Deserialize)]
@@ -132,4 +142,21 @@ fn a_gas_price_is_read_in_its_wire_form() {
     ] {
         assert_eq!(price(amount), None, "{amount:?}");
     }
+}
+
+/// Sufit opłat transakcji aury (FW-301) to te same liczby co w wektorze, który czyta też Go,
+/// a najwyższa opłata to ⌈cena × gaz / 10^18⌉ z tych stałych.
+#[test]
+fn the_fee_ceiling_follows_the_vector() {
+    let ceiling = vectors().fee_ceiling;
+    assert_eq!(installation::FEE_DENOM, ceiling.denom);
+    assert_eq!(
+        installation::MOST_GAS_PRICE.to_string(),
+        ceiling.most_gas_price
+    );
+    assert_eq!(installation::MOST_GAS, ceiling.most_gas);
+    let atto = 1_000_000_000_000_000_000u128;
+    let most_fee =
+        (installation::MOST_GAS_PRICE * u128::from(installation::MOST_GAS)).div_ceil(atto);
+    assert_eq!(most_fee.to_string(), ceiling.most_fee);
 }

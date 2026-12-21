@@ -1,5 +1,11 @@
 {
-  "description": "Reguły wpisu instalacji (FW-13, FW-285): adresy i całe wpisy; cena gazu w zapisie na drucie (LegacyDec: wartość × 10^18). Plik pisany ręcznie; sprawdzają go testy Go (pakiet installation) i Rust (moduł installation).",
+  "description": "Reguły wpisu instalacji (FW-13, FW-285): adresy i całe wpisy; cena gazu w zapisie na drucie (LegacyDec: wartość × 10^18). fee_ceiling to sufit każdej opłaty transakcji aury podpisywanej przez demon (FW-301): denominacja, najwyższa cena gazu w atto, najwięcej gazu transakcji i najwyższa opłata, czyli ⌈cena × gaz / 10^18⌉. Plik pisany ręcznie; sprawdzają go testy Go (pakiet installation) i Rust (moduł installation).",
+  "fee_ceiling": {
+    "denom": "uakt",
+    "most_gas_price": "250000000000000000",
+    "most_gas": 5000000,
+    "most_fee": "1250000"
+  },
   "endpoints": [
     {
       "input": "http://127.0.0.1:9190",

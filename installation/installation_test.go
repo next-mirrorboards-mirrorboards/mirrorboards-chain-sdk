@@ -17,7 +17,13 @@ import (
 
 type vectors struct {
 	Description string `json:"description"`
-	Endpoints   []struct {
+	FeeCeiling  struct {
+		Denom        string `json:"denom"`
+		MostGasPrice string `json:"most_gas_price"`
+		MostGas      uint64 `json:"most_gas"`
+		MostFee      string `json:"most_fee"`
+	} `json:"fee_ceiling"`
+	Endpoints []struct {
 		Input string `json:"input"`
 		Valid bool   `json:"valid"`
 	} `json:"endpoints"`
@@ -113,9 +119,45 @@ func TestTheGasPriceStaysUnderTheCeilingInItsDenomination(t *testing.T) {
 		{MaxGasPrice: &types.DecCoin{Denom: "uakt", Amount: math.LegacyZeroDec()}},
 		{MaxGasPrice: &types.DecCoin{Denom: "uakt", Amount: math.LegacyNewDec(-1)}},
 		{MaxGasPrice: &types.DecCoin{Denom: "1akt", Amount: math.LegacyNewDec(1)}},
+		// Sufit spisu nad sufitem opłat FW-301 albo w innej denominacji.
+		{MaxGasPrice: &types.DecCoin{Denom: "uakt", Amount: math.LegacyMustNewDecFromStr("0.250000000000000001")}},
+		{MaxGasPrice: &types.DecCoin{Denom: "uakt", Amount: math.LegacyNewDec(1)}},
+		{MaxGasPrice: &types.DecCoin{Denom: "uatom", Amount: math.LegacyMustNewDecFromStr("0.1")}},
 	} {
 		if err := installationv1.ValidateParams(params); !errors.Is(err, installationv1.ErrInvalidParams) {
 			t.Errorf("ValidateParams(%v) = %v, want ErrInvalidParams", params, err)
 		}
+	}
+}
+
+// Sufit opłat transakcji aury (FW-301) to te same liczby co w wektorze, który czyta też Rust,
+// a najwyższa opłata to ⌈cena × gaz / 10^18⌉ z tych stałych.
+func TestTheFeeCeilingFollowsTheVector(t *testing.T) {
+	ceiling := readVectors(t).FeeCeiling
+	if installation.FeeDenom != ceiling.Denom || installation.MostGas != ceiling.MostGas {
+		t.Fatalf("FeeDenom %q, MostGas %d, want %+v", installation.FeeDenom, installation.MostGas, ceiling)
+	}
+
+	price := new(big.Int).SetUint64(installation.MostGasPrice)
+	if price.String() != ceiling.MostGasPrice {
+		t.Fatalf("MostGasPrice %s, want %s", price, ceiling.MostGasPrice)
+	}
+
+	fee := math.LegacyNewDecFromBigIntWithPrec(price, math.LegacyPrecision).MulInt64(int64(installation.MostGas)).Ceil().TruncateInt()
+	if fee.String() != ceiling.MostFee {
+		t.Fatalf("the most fee %s, want %s", fee, ceiling.MostFee)
+	}
+}
+
+// Sufit spisu równy sufitowi opłat FW-301 przechodzi, a cena wpisu równa sufitowi spisu też.
+func TestAParamsCeilingAtTheMostGasPriceIsValid(t *testing.T) {
+	ceiling := installationv1.Params{MaxGasPrice: &types.DecCoin{Denom: installation.FeeDenom, Amount: math.LegacyMustNewDecFromStr("0.25")}}
+	if err := installationv1.ValidateParams(ceiling); err != nil {
+		t.Fatal(err)
+	}
+
+	price := types.NewDecCoinFromDec(installation.FeeDenom, math.LegacyMustNewDecFromStr("0.25"))
+	if err := installationv1.ValidateGasPrice(installationv1.Installation{GasPrice: &price}, ceiling); err != nil {
+		t.Fatal(err)
 	}
 }

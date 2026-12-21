@@ -39,8 +39,13 @@ instalacji (FW-13): od 1 do 50 znaków tej samej gramatyki co etykieta. Typ to p
 z reguł wpisu usługi, `aura` to adres gRPC węzła jej aura chaina, `fee_granter` to kanoniczny
 adres konta aury płatnika (bech32 `akash`, małe litery, 20 bajtów), a `gas_price` to dodatnia
 `DecCoin` w denominacji Cosmos, na drucie wartość × 10^18 mieszcząca się w 128 bitach
-(`installation::gas_price` w Rust). Sufit ceny (`Params.max_gas_price`) sprawdza łańcuch
-(`installationv1.ValidateGasPrice`); klient nie ma jego kopii. Adres to `http://` albo `https://`, host i opcjonalny port,
+(`installation::gas_price` w Rust). Sufit ceny spisu (`Params.max_gas_price`) sprawdza
+łańcuch (`installationv1.ValidateGasPrice`). Nad nim stoi sufit każdej opłaty transakcji aury,
+którą podpisuje demon skarbca (FW-301): `FEE_DENOM` (`uakt`), `MOST_GAS_PRICE` (0,25 uakt za
+gaz) i `MOST_GAS` (5 000 000), w Go `installation.FeeDenom`, `MostGasPrice` i `MostGas`;
+`installationv1.ValidateParams` nie przyjmuje sufitu spisu w innej denominacji ani wyżej, a
+rdzeń podpisu i `x` odmawiają opłaty ponad nim. Wektor: `fee_ceiling` w
+`testdata/installation/vectors.json`. Adres to `http://` albo `https://`, host i opcjonalny port,
 bez ścieżki, zapytania, fragmentu i userinfo, cały najwyżej 256 bajtów; host to nazwa DNS
 małymi literami (etykiety od 1 do 63 znaków, ostatnia nie z samych cyfr) albo IPv4 bez zer
 wiodących; port od 1 do 65535 bez zer wiodących. Go: `installation.IsEndpoint` i `installationv1.ValidateInstallation`,

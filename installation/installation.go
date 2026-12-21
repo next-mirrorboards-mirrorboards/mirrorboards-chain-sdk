@@ -15,6 +15,22 @@ import (
 	"strings"
 )
 
+// FeeDenom, MostGasPrice i MostGas to sufit każdej opłaty transakcji aury, którą podpisuje
+// demon skarbca, nie tylko płatności przez płatnika instalacji (FW-301): rdzeń podpisu odmawia
+// opłaty w innej denominacji, z większym limitem gazu albo wyższej niż
+// ⌈MostGasPrice × limit gazu / 10^18⌉, a łańcuch Mirrorboards nie przyjmuje sufitu ceny spisu
+// (Params.MaxGasPrice) powyżej MostGasPrice. Te same stałe ma crate mirrorboards-chain-sdk;
+// wektor: fee_ceiling w testdata/installation/vectors.json.
+const (
+	// FeeDenom to denominacja każdej opłaty transakcji aury.
+	FeeDenom = "uakt"
+	// MostGasPrice to najwyższa cena gazu w jednostkach 10^-18 FeeDenom za jednostkę gazu:
+	// 0,25 uakt.
+	MostGasPrice uint64 = 250_000_000_000_000_000
+	// MostGas to najwięcej gazu jednej transakcji aury.
+	MostGas uint64 = 5_000_000
+)
+
 // MaxEndpointLength to najdłuższy adres.
 const MaxEndpointLength = 256
 

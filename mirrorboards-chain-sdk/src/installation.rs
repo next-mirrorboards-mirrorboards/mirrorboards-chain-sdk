@@ -6,7 +6,8 @@
 //! Host to nazwa DNS małymi literami (etykiety od 1 do 63 znaków a-z, 0-9 i '-', bez '-' na
 //! krańcach, ostatnia nie z samych cyfr) albo adres IPv4 w zapisie dziesiętnym bez zer
 //! wiodących. Port to liczba od 1 do 65535 bez zer wiodących. Płatnik to kanoniczny adres konta aury, a cena gazu dodatnia `DecCoin` w denominacji Cosmos
-//! (FW-285); sufitu ceny pilnuje łańcuch, nie klient (M3). Te same reguły ma pakiet Go
+//! (FW-285); sufitu ceny spisu pilnuje łańcuch, nie klient (M3), a sufit każdej opłaty transakcji aury
+//! to [`FEE_DENOM`], [`MOST_GAS_PRICE`] i [`MOST_GAS`] (FW-301). Te same reguły ma pakiet Go
 //! `installation` z `installationv1.ValidateInstallation`; wektory:
 //! `testdata/installation/vectors.json`.
 
@@ -18,6 +19,21 @@ use crate::tx;
 
 /// Przedrostek adresów kont aury.
 pub const AURA_PREFIX: &str = "akash";
+
+/// Denominacja każdej opłaty transakcji aury (FW-301). [`FEE_DENOM`], [`MOST_GAS_PRICE`]
+/// i [`MOST_GAS`] to sufit każdej opłaty transakcji aury, którą podpisuje demon skarbca, nie
+/// tylko płatności przez płatnika instalacji: rdzeń podpisu odmawia opłaty w innej denominacji,
+/// z większym limitem gazu albo wyższej niż ⌈[`MOST_GAS_PRICE`] × limit gazu / 10^18⌉, a łańcuch
+/// Mirrorboards nie przyjmuje sufitu ceny spisu (`Params.max_gas_price`) powyżej
+/// [`MOST_GAS_PRICE`]. Te same stałe ma pakiet Go `installation`; wektor:
+/// `fee_ceiling` w `testdata/installation/vectors.json`.
+pub const FEE_DENOM: &str = "uakt";
+
+/// Najwyższa cena gazu w jednostkach 10^-18 [`FEE_DENOM`] za jednostkę gazu: 0,25 uakt (FW-301).
+pub const MOST_GAS_PRICE: u128 = 250_000_000_000_000_000;
+
+/// Najwięcej gazu jednej transakcji aury (FW-301).
+pub const MOST_GAS: u64 = 5_000_000;
 
 /// Cena gazu wpisu instalacji.
 #[derive(Debug, Clone, PartialEq, Eq)]
