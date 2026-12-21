@@ -1,6 +1,6 @@
 [package]
 name = "mirrorboards-chain-sdk"
-description = "Reguły łańcucha Mirrorboards dla Rust: nazwy, wpis usługi, delegacje i podpisy wywołań (FW-71, FW-186)."
+description = "Reguły łańcucha Mirrorboards dla Rust: nazwy, wpis usługi, delegacje, podpisy wywołań i koperty (FW-71, FW-186, FW-208)."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 base64 = { workspace = true }
 bech32 = { workspace = true }
+ciborium = { workspace = true }
 buffa = { workspace = true }
 buffa-types = { workspace = true, features = ["json"] }
 connectrpc = { workspace = true, optional = true }

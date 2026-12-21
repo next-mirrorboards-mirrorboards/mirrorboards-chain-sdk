@@ -1,0 +1,150 @@
+{
+  "description": "Envelope header (FW-208): one deterministic CBOR map, keys 1 version, 2 suite, 3 epoch, then the keys of the format; a reader checks size, items, shape, version, suite, epoch, then canonical bytes. Test format: version 1, at most 256 bytes, key 4 a byte string.",
+  "format": {
+    "version": 1,
+    "most_bytes": 256
+  },
+  "suites": {
+    "1": "suite 1: HPKE Base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Ed25519 sender signature"
+  },
+  "cases": [
+    {
+      "name": "suite 1, epoch 7",
+      "hex": "a401010201030704467365616c6564",
+      "suite": 1,
+      "epoch": 7,
+      "body": "7365616c6564"
+    },
+    {
+      "name": "an epoch of 2^32 takes a five byte head",
+      "hex": "a401010201031b000000010000000004467365616c6564",
+      "suite": 1,
+      "epoch": 4294967296,
+      "body": "7365616c6564"
+    },
+    {
+      "name": "an empty body",
+      "hex": "a40101020103070440",
+      "suite": 1,
+      "epoch": 7,
+      "body": ""
+    },
+    {
+      "name": "an unknown version",
+      "hex": "a401020201030704467365616c6564",
+      "error": "UnknownVersion(2)"
+    },
+    {
+      "name": "an unknown suite",
+      "hex": "a401010202030704467365616c6564",
+      "error": "UnknownSuite(2)"
+    },
+    {
+      "name": "suite 0 is not in the registry",
+      "hex": "a401010200030704467365616c6564",
+      "error": "UnknownSuite(0)"
+    },
+    {
+      "name": "the version is checked before the suite",
+      "hex": "a401090209030704467365616c6564",
+      "error": "UnknownVersion(9)"
+    },
+    {
+      "name": "an unknown suite is named before a malformed epoch",
+      "hex": "a4010102050341780440",
+      "error": "UnknownSuite(5)"
+    },
+    {
+      "name": "no version",
+      "hex": "a3020103070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "no suite",
+      "hex": "a3010103070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "no epoch",
+      "hex": "a3010102010440",
+      "error": "Malformed"
+    },
+    {
+      "name": "a negative epoch",
+      "hex": "a40101020103200440",
+      "error": "Malformed"
+    },
+    {
+      "name": "the suite as text",
+      "hex": "a4010102613103070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "an array, not a map",
+      "hex": "83010107",
+      "error": "Malformed"
+    },
+    {
+      "name": "keys out of order",
+      "hex": "a40201010103070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "a repeated key",
+      "hex": "a501010201030703070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "a text key",
+      "hex": "a4010102010307613440",
+      "error": "Malformed"
+    },
+    {
+      "name": "a version in a two byte head",
+      "hex": "a4011801020103070440",
+      "error": "Malformed"
+    },
+    {
+      "name": "a map of indefinite length",
+      "hex": "bf0101020103070440ff",
+      "error": "Malformed"
+    },
+    {
+      "name": "a byte after the map",
+      "hex": "a401010201030704467365616c656400",
+      "error": "Malformed"
+    },
+    {
+      "name": "a tag around the map",
+      "hex": "d818a401010201030704467365616c6564",
+      "error": "Malformed"
+    },
+    {
+      "name": "a map that announces more entries than the bytes hold",
+      "hex": "ba8000000001",
+      "error": "Malformed"
+    },
+    {
+      "name": "an empty input",
+      "hex": "",
+      "error": "Malformed"
+    },
+    {
+      "name": "one byte over the size of the format",
+      "hex": "a40101020103070458f761616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "error": "TooLarge"
+    },
+    {
+      "name": "at the size of the format",
+      "hex": "a40101020103070458f6616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "suite": 1,
+      "epoch": 7,
+      "body": "616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
+      "name": "an unknown key of the format",
+      "hex": "a501010201030704400500",
+      "error": "Malformed"
+    }
+  ]
+}
