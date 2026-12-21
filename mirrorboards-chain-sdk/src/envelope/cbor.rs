@@ -25,6 +25,11 @@ pub fn bytes(value: &[u8]) -> Value {
     Value::Bytes(value.to_vec())
 }
 
+/// Napis, kopia `value`.
+pub fn text(value: &str) -> Value {
+    Value::Text(value.to_owned())
+}
+
 /// Mapa z kluczami bez znaku w podanej kolejności; wołający podaje je rosnąco.
 pub fn map(entries: Vec<(u64, Value)>) -> Value {
     Value::Map(entries.into_iter().map(|(k, v)| (uint(k), v)).collect())
@@ -124,6 +129,11 @@ pub fn as_bytes(value: &Value) -> Result<&[u8], EnvelopeError> {
         .ok_or(EnvelopeError::Malformed)
 }
 
+/// Napis z `value` albo [`EnvelopeError::Malformed`].
+pub fn as_text(value: &Value) -> Result<&str, EnvelopeError> {
+    value.as_text().ok_or(EnvelopeError::Malformed)
+}
+
 /// Ciąg dokładnie `N` bajtów z `value` albo [`EnvelopeError::Malformed`].
 pub fn as_array<const N: usize>(value: &Value) -> Result<[u8; N], EnvelopeError> {
     as_bytes(value)?
@@ -188,5 +198,7 @@ mod tests {
         assert_eq!(as_array::<2>(&bytes(b"ab")), Ok(*b"ab"));
         assert_eq!(as_array::<2>(&bytes(b"abc")), Err(EnvelopeError::Malformed));
         assert_eq!(as_bytes(&uint(1)), Err(EnvelopeError::Malformed));
+        assert_eq!(as_text(&text("a")), Ok("a"));
+        assert_eq!(as_text(&bytes(b"a")), Err(EnvelopeError::Malformed));
     }
 }
