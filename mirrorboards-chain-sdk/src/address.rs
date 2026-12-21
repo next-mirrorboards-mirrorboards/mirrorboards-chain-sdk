@@ -39,15 +39,17 @@ pub fn of_key_with(prefix: &str, public_key: &[u8]) -> Result<String, NotAKey> {
 /// bech32 (nie bech32m), małe litery, 20 bajtów. Inny zapis tego samego konta (wielkie litery)
 /// nie przechodzi, żeby porównanie adresów tekstem było porównaniem kont.
 pub fn is_account_with(prefix: &str, text: &str) -> bool {
-    let Ok(prefix) = Hrp::parse(prefix) else {
-        return false;
-    };
-    match bech32::decode(text) {
-        Ok((hrp, data)) => {
-            hrp == prefix
-                && data.len() == 20
-                && bech32::encode::<Bech32>(prefix, &data).is_ok_and(|again| again == text)
-        }
-        Err(_) => false,
-    }
+    account_bytes_with(prefix, text).is_some()
+}
+
+/// 20 bajtów adresu konta `text` z przedrostkiem `prefix` (klucz konta w magazynie auth), gdy
+/// `text` jest adresem w zapisie [`is_account_with`]; inaczej `None`.
+pub fn account_bytes_with(prefix: &str, text: &str) -> Option<[u8; 20]> {
+    let prefix = Hrp::parse(prefix).ok()?;
+    let (_, data) = bech32::decode(text).ok()?;
+    let bytes: [u8; 20] = data.as_slice().try_into().ok()?;
+    // Ten sam zapis po zakodowaniu z `prefix` sprawdza naraz przedrostek, małe litery i bech32.
+    bech32::encode::<Bech32>(prefix, &bytes)
+        .is_ok_and(|again| again == text)
+        .then_some(bytes)
 }

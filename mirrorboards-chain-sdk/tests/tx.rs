@@ -78,7 +78,7 @@ fn the_address_of_a_key_is_the_one_of_the_cosmos_sdk() {
 }
 
 #[test]
-fn an_account_address_is_only_the_spelling_of_a_key_address() {
+fn an_account_address_and_its_bytes_are_only_the_spelling_of_a_key_address() {
     use bech32::{Bech32, Bech32m, Hrp};
 
     let vectors = vectors();
@@ -86,6 +86,10 @@ fn an_account_address_is_only_the_spelling_of_a_key_address() {
     assert!(address::is_account_with(prefix, &vectors.address));
 
     let (_, data) = bech32::decode(&vectors.address).unwrap();
+    assert_eq!(
+        address::account_bytes_with(prefix, &vectors.address).map(|bytes| bytes.to_vec()),
+        Some(data.clone())
+    );
     let hrp = Hrp::parse(prefix).unwrap();
     let other = Hrp::parse("akash").unwrap();
     for (text, why) in [
@@ -107,8 +111,17 @@ fn an_account_address_is_only_the_spelling_of_a_key_address() {
         (String::new(), "empty"),
     ] {
         assert!(!address::is_account_with(prefix, &text), "{why}: {text}");
+        assert_eq!(
+            address::account_bytes_with(prefix, &text),
+            None,
+            "{why}: {text}"
+        );
     }
     assert!(!address::is_account_with("Not A Prefix", &vectors.address));
+    assert_eq!(
+        address::account_bytes_with("Not A Prefix", &vectors.address),
+        None
+    );
 }
 
 #[test]
