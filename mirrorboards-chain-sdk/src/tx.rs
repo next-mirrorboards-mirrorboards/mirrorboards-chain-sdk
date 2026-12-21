@@ -53,8 +53,7 @@ pub fn is_denom(text: &str) -> bool {
 
 /// Kwota z zapisu dziesiętnego bez znaku i bez zer wiodących, gdy jest od 1 do 2^128 − 1.
 pub fn amount(text: &str) -> Option<u128> {
-    if text.is_empty() || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if text.is_empty() || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
