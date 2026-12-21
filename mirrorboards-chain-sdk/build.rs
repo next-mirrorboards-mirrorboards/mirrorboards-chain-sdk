@@ -2,6 +2,7 @@
 const FILES: &[&str] = &[
     "mirrorboards/identity/v1/call.proto",
     "mirrorboards/identity/v1/delegation.proto",
+    "mirrorboards/identity/v1/grant_request.proto",
     "mirrorboards/identity/v1/identity.proto",
     "mirrorboards/identity/v1/query.proto",
     "mirrorboards/identity/v1/tx.proto",

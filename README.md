@@ -71,6 +71,30 @@ python3 -B testdata/gen/delegation.py --check    # sprawdza, czy plik się zgadz
 potrzebuje go tylko po to, żeby wiedzieć, o którą tożsamość zapytać łańcuch
 (`Chain::identity_by_number`), zanim sprawdzi delegację jej kluczem.
 
+## Prośba o grant
+
+Tożsamość prosi operatora instalacji aury o grant opłat dla konta aury, którego klucz trzyma
+(FW-285). `AuraGrantRequest` niesie bajty `AuraGrantRequestContent{mirrorboards_chain_id,
+identity, aura_chain_id, account, account_key, issued_at, not_after}` i dwa podpisy secp256k1,
+64 bajty r || s z niskim s: klucza tożsamości nad SHA-256(`mirrorboards/identity/aura-grant-request/v1`
+|| bajty treści) i klucza konta aury nad SHA-256(`aura/account/grant-request/v1` || bajty
+treści). `account` to kanoniczny adres `akash` klucza `account_key`, a `not_after` to dokładnie
+`issued_at` + 7 dni (sekundy unix). `verify(prośba, issuer, aura_chain_id, now)` sprawdza po kolei:
+kopertę (bez nieznanych pól), podpis tożsamości (przed dekodowaniem treści, FW-69), treść (bez
+nieznanych pól), łańcuch Mirrorboards, tożsamość, instalację aury, klucz konta, adres konta,
+podpis konta, okno, `issued_at` najwyżej 5 minut po `now` i `now` przed `not_after`.
+`VerifiedGrantRequest::hash` to SHA-256 bajtów treści, nie koperty (podpis da się przerobić):
+nim operator odrzuca powtórzoną prośbę. `claimed_identity` czyta numer tożsamości bez
+sprawdzenia, żeby operator wiedział, o czyj klucz zapytać łańcuch. Treść składa `content`,
+podpisy `identity_signature` i `account_signature`, kopertę `envelope`. Weryfikacja jest tylko
+w Rust (`grant_request`); wektory `testdata/grant_request/vectors.json` pisze
+`testdata/gen/grant_request.py` (adresy kont liczy `testdata/gen/address.py`):
+
+```
+python3 -B testdata/gen/grant_request.py            # zapisuje wektory
+python3 -B testdata/gen/grant_request.py --check    # sprawdza, czy plik się zgadza (robi to też test Rust)
+```
+
 ## Podpis wywołania
 
 Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).

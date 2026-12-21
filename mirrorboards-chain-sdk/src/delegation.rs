@@ -16,7 +16,8 @@ pub const DOMAIN: &[u8] = b"mirrorboards/identity/delegation/v1";
 /// Najdłuższa delegacja klucza urządzenia (FW-88): 30 dni.
 pub const CLIENT_MAX_LIFETIME_SECONDS: i64 = 30 * 24 * 3600;
 
-/// Tożsamość, która wystawiła delegację, tak jak podaje ją łańcuch Mirrorboards.
+/// Tożsamość, która wystawiła delegację albo prośbę o grant ([`crate::grant_request`]), tak jak
+/// podaje ją łańcuch Mirrorboards.
 #[derive(Debug, Clone, Copy)]
 pub struct Issuer<'a> {
     /// Chain-id łańcucha Mirrorboards.
@@ -137,7 +138,8 @@ pub enum DelegationError {
     Revoked,
 }
 
-/// Błąd podpisu delegacji.
+/// Błąd podpisu delegacji i prośby o grant ([`crate::grant_request`]): klucz prywatny nie jest
+/// kluczem secp256k1 o długości 32 bajtów.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the private key is not a secp256k1 key")]
 pub struct SignError;

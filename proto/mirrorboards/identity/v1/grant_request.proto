@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+// Prośba o grant opłat aury (FW-285): tożsamość z łańcucha Mirrorboards prosi operatora
+// instalacji aury o grant opłat dla konta aury, którego klucz trzyma. Prośba leży poza
+// łańcuchem; sprawdza ją jedna implementacja, w Rust, w SDK łańcucha.
+package mirrorboards.identity.v1;
+
+option go_package = "github.com/next-mirrorboards-mirrorboards/mirrorboards-chain-sdk/mirrorboards/identity/v1;identityv1";
+
+// Treść prośby o grant opłat aury, podpisywana jako bajty.
+message AuraGrantRequestContent {
+  // Chain-id łańcucha Mirrorboards, na którym leży tożsamość.
+  string mirrorboards_chain_id = 1;
+  // Numer tożsamości, która prosi.
+  uint64 identity = 2;
+  // Chain-id instalacji aury, o której grant prosi.
+  string aura_chain_id = 3;
+  // Adres konta aury: bech32 z przedrostkiem `akash`, małe litery, 20 bajtów.
+  string account = 4;
+  // Klucz publiczny konta: secp256k1, 33 bajty w postaci skompresowanej; `account` to adres
+  // tego klucza.
+  bytes account_key = 5;
+  // Chwila wystawienia, sekundy unix.
+  int64 issued_at = 6;
+  // Koniec ważności, sekundy unix: dokładnie `issued_at` + 7 dni.
+  int64 not_after = 7;
+}
+
+// Podpisana prośba o grant. Oba podpisy obejmują bajty treści tak, jak przyszły (FW-69):
+// odbiorca sprawdza podpis tożsamości, zanim zdekoduje treść.
+message AuraGrantRequest {
+  // Zakodowane AuraGrantRequestContent.
+  bytes content = 1;
+  // Podpis kluczem tożsamości: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
+  // z niskim s; domena to `mirrorboards/identity/aura-grant-request/v1`.
+  bytes identity_signature = 2;
+  // Podpis kluczem konta aury: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
+  // z niskim s; domena to `aura/account/grant-request/v1`.
+  bytes account_signature = 3;
+}
