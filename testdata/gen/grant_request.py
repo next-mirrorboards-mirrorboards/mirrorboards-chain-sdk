@@ -11,7 +11,8 @@ An identity of the Mirrorboards chain asks the operator of an aura installation 
 for an aura account whose key it holds. Two signatures cover the bytes of AuraGrantRequestContent
 as sent (FW-69): the identity key over SHA-256(identity domain || content) and the account key
 over SHA-256(account domain || content). A verifier checks the identity signature before it
-decodes the content and refuses unknown fields in the envelope and in the content. Then, in this
+decodes the content and refuses unknown fields in the envelope and in the content, and a content
+that is not canonical (other bytes after encoding it again). Then, in this
 order: the Mirrorboards chain-id, the identity, the aura chain-id, the account key, the account
 (the canonical address of the account key), the account signature, the window (exactly 7 days),
 issued_at (at most 5 minutes after now) and not_after (after now). A case with two faults names
@@ -119,6 +120,19 @@ def content(
     )
 
 
+def reversed_content():
+    """The fields of a valid content from the last to the first: the same message, other bytes."""
+    return (
+        field_varint(7, ISSUED_AT + LIFETIME)
+        + field_varint(6, ISSUED_AT)
+        + field_bytes(5, ACCOUNT_KEY)
+        + field_bytes(4, ACCOUNT.encode())
+        + field_bytes(3, AURA_CHAIN_ID.encode())
+        + field_varint(2, IDENTITY)
+        + field_bytes(1, MIRRORBOARDS_CHAIN_ID.encode())
+    )
+
+
 def envelope(content_bytes, identity_signature, account_signature):
     return field_bytes(1, content_bytes) + field_bytes(2, identity_signature) + field_bytes(3, account_signature)
 
@@ -194,8 +208,6 @@ def cases():
         accepted("at issued_at", good, now=ISSUED_AT),
         accepted("issued_at exactly the clock skew after now", content(issued_at=NOW + CLOCK_SKEW), issued_at=NOW + CLOCK_SKEW),
         accepted("one second before not_after", good, now=not_after - 1),
-        # Pole powtórzone: wygrywa ostatnie (zasada protobuf), a podpisy obejmują oba.
-        accepted("mirrorboards_chain_id twice, the last one wins", field_bytes(1, b"mirrorboards-other") + good),
 
         *signature_cases(
             "identity",
@@ -239,6 +251,10 @@ def cases():
             "decode",
         ),
         refused("content is not protobuf", signed(b"\x0a\xff"), "decode"),
+        # Treść jest kanoniczna: jej skrót jest kluczem zapisu operatora, więc jedna prośba nie
+        # może mieć wielu kodowań (pole powtórzone, kolejność pól), choć podpisy są dobre.
+        refused("content with mirrorboards_chain_id twice", signed(field_bytes(1, b"mirrorboards-other") + good), "decode"),
+        refused("content with its fields in reverse order", signed(reversed_content()), "decode"),
         # Treść też jest ścisła.
         *[refused(f"unknown field in the content: {kind}", signed(content(extra=extra)), "decode") for kind, extra in unknown_fields()],
         # Pole mirrorboards_chain_id (1) z typem przewodowym varint zamiast length-delimited.

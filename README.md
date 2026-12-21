@@ -81,7 +81,7 @@ identity, aura_chain_id, account, account_key, issued_at, not_after}` i dwa podp
 treści). `account` to kanoniczny adres `akash` klucza `account_key`, a `not_after` to dokładnie
 `issued_at` + 7 dni (sekundy unix). `verify(prośba, issuer, aura_chain_id, now)` sprawdza po kolei:
 kopertę (bez nieznanych pól), podpis tożsamości (przed dekodowaniem treści, FW-69), treść (bez
-nieznanych pól), łańcuch Mirrorboards, tożsamość, instalację aury, klucz konta, adres konta,
+nieznanych pól i kanoniczną: te same bajty po ponownym zakodowaniu), łańcuch Mirrorboards, tożsamość, instalację aury, klucz konta, adres konta,
 podpis konta, okno, `issued_at` najwyżej 5 minut po `now` i `now` przed `not_after`.
 `VerifiedGrantRequest::hash` to SHA-256 bajtów treści, nie koperty (podpis da się przerobić):
 nim operator odrzuca powtórzoną prośbę. `claimed_identity` czyta numer tożsamości bez

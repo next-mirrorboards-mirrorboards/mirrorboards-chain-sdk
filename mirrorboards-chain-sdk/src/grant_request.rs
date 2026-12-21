@@ -84,7 +84,8 @@ impl VerifiedGrantRequest {
 /// Powód odmowy; nazwa w wektorach w nawiasie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum GrantRequestError {
-    /// Bajty nie są prośbą ani jej treścią albo koperta lub treść ma nieznane pola (`decode`).
+    /// Bajty nie są prośbą ani jej treścią, koperta lub treść ma nieznane pola albo treść nie jest
+    /// kanoniczna (`decode`).
     #[error("the bytes are not a grant request")]
     Decode,
     /// Podpis tożsamości nie jest podpisem jej klucza nad domeną tożsamości i treścią
@@ -278,11 +279,12 @@ fn strict_envelope(bytes: &[u8]) -> Result<AuraGrantRequest, GrantRequestError> 
 }
 
 /// Treść prośby, ścisła: weryfikator, który pomija pole, przeoczyłby ograniczenie dodane
-/// później (przegląd K8).
+/// później (przegląd K8). Treść musi być kanoniczna (te same bajty po ponownym zakodowaniu), bo
+/// jej skrót jest kluczem zapisu operatora: jedna prośba ma jeden skrót.
 fn strict_content(bytes: &[u8]) -> Result<AuraGrantRequestContent, GrantRequestError> {
     let content =
         AuraGrantRequestContent::decode_from_slice(bytes).map_err(|_| GrantRequestError::Decode)?;
-    if !content.__buffa_unknown_fields.is_empty() {
+    if !content.__buffa_unknown_fields.is_empty() || content.encode_to_vec() != bytes {
         return Err(GrantRequestError::Decode);
     }
     Ok(content)
