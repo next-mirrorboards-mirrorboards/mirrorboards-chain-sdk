@@ -25,6 +25,7 @@ struct Case {
     sequence: u64,
     gas_limit: u64,
     timeout_height: u64,
+    fee: Option<Fee>,
     type_url: String,
     message: String,
     body_bytes: String,
@@ -32,6 +33,14 @@ struct Case {
     sign_doc: String,
     signature: String,
     tx: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fee {
+    denom: String,
+    amount: String,
+    granter: Option<String>,
 }
 
 fn vectors() -> Vectors {
@@ -149,6 +158,14 @@ fn transactions_are_the_bytes_of_the_cosmos_sdk() {
             vec![message],
             signer,
             case.gas_limit,
+            case.fee
+                .as_ref()
+                .map(|fee| tx::Payment {
+                    denom: &fee.denom,
+                    amount: fee.amount.parse().unwrap(),
+                    granter: fee.granter.as_deref(),
+                })
+                .as_ref(),
             case.timeout_height,
         );
         assert_eq!(
@@ -200,6 +217,7 @@ fn signing_refuses_a_key_that_is_not_secp256k1() {
             sequence: 0,
         },
         1,
+        None,
         0,
     );
 

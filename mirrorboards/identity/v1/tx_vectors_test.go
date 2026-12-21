@@ -3,6 +3,7 @@ package identityv1_test
 import (
 	"bytes"
 	"context"
+	"cosmossdk.io/math"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -49,6 +50,7 @@ type txVector struct {
 	Sequence      uint64 `json:"sequence"`
 	GasLimit      uint64 `json:"gas_limit"`
 	TimeoutHeight uint64 `json:"timeout_height"`
+	Fee           *txFee `json:"fee,omitempty"`
 	TypeURL       string `json:"type_url"`
 	Message       string `json:"message"`
 	BodyBytes     string `json:"body_bytes"`
@@ -56,6 +58,14 @@ type txVector struct {
 	SignDoc       string `json:"sign_doc"`
 	Signature     string `json:"signature"`
 	Tx            string `json:"tx"`
+}
+
+// txFee to opłata transakcji: jedna moneta i konto, które płaci ją przydziałem (puste: płaci
+// podpisujący).
+type txFee struct {
+	Denom   string `json:"denom"`
+	Amount  string `json:"amount"`
+	Granter string `json:"granter,omitempty"`
 }
 
 func txConfig(t *testing.T) client.TxConfig {
@@ -99,7 +109,7 @@ func buildTxVectors(t *testing.T) txVectors {
 	echo := (&secp256k1.PrivKey{Key: bytes.Repeat([]byte{0x3c}, 32)}).PubKey()
 
 	vectors := txVectors{
-		Description: "Transactions built and signed by the Cosmos SDK (x/auth/tx, SIGN_MODE_DIRECT, no fee): a client in another language must give the same bytes. The signature is ECDSA secp256k1 with RFC 6979 nonces and low s over SHA-256 of sign_doc, 64 bytes r || s. Written by go test -run TestTxVectors -update in mirrorboards/identity/v1.",
+		Description: "Transactions built and signed by the Cosmos SDK (x/auth/tx, SIGN_MODE_DIRECT, with no fee or with a fee of one coin paid by the signer or by a fee granter): a client in another language must give the same bytes. The signature is ECDSA secp256k1 with RFC 6979 nonces and low s over SHA-256 of sign_doc, 64 bytes r || s. Written by go test -run TestTxVectors -update in mirrorboards/identity/v1.",
 		Prefix:      "mirrorboards",
 		PrivateKey:  hex.EncodeToString(private.Key),
 		PublicKey:   hex.EncodeToString(public.Bytes()),
@@ -113,6 +123,7 @@ func buildTxVectors(t *testing.T) txVectors {
 		accountNumber uint64
 		sequence      uint64
 		timeoutHeight uint64
+		fee           *txFee
 		msg           sdk.Msg
 	}{
 		{
@@ -148,6 +159,33 @@ func buildTxVectors(t *testing.T) txVectors {
 				Key:    echo.Bytes(),
 			},
 		},
+		{
+			name:          "a fee paid by the signer",
+			chainID:       "mirrorboards-localnet",
+			accountNumber: 7,
+			sequence:      5,
+			fee:           &txFee{Denom: "uakt", Amount: "125000"},
+			msg: &identityv1.MsgCreateOwnedIdentityRequest{
+				Signer: signer,
+				Owner:  "mania",
+				Label:  "paid",
+				Key:    echo.Bytes(),
+			},
+		},
+		{
+			name:          "a fee paid by a fee grant",
+			chainID:       "mirrorboards-localnet",
+			accountNumber: 7,
+			sequence:      6,
+			timeoutHeight: 1234567,
+			fee:           &txFee{Denom: "uakt", Amount: "340282366920938463463374607431768211455", Granter: "granter"},
+			msg: &identityv1.MsgCreateOwnedIdentityRequest{
+				Signer: signer,
+				Owner:  "mania",
+				Label:  "granted",
+				Key:    echo.Bytes(),
+			},
+		},
 	} {
 		builder := config.NewTxBuilder()
 		if err := builder.SetMsgs(c.msg); err != nil {
@@ -156,6 +194,19 @@ func buildTxVectors(t *testing.T) txVectors {
 
 		builder.SetGasLimit(identityv1.IdentityGasLimit)
 		builder.SetTimeoutHeight(c.timeoutHeight)
+		if c.fee != nil {
+			amount, ok := math.NewIntFromString(c.fee.Amount)
+			if !ok {
+				t.Fatalf("%s: the fee %q is not an integer", c.name, c.fee.Amount)
+			}
+
+			builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin(c.fee.Denom, amount)))
+			if c.fee.Granter != "" {
+				// SetFeeGranter zapisuje adres z globalnym przedrostkiem Cosmos SDK; wektor bierze
+				// tekst, który SDK naprawdę zakodował (niżej, z AuthInfo).
+				builder.SetFeeGranter(sdk.AccAddress(echo.Address()))
+			}
+		}
 
 		empty := signingtypes.SignatureV2{
 			PubKey:   public,
@@ -200,6 +251,15 @@ func buildTxVectors(t *testing.T) txVectors {
 			t.Fatal(err)
 		}
 
+		if c.fee != nil && c.fee.Granter != "" {
+			var authInfo txtypes.AuthInfo
+			if err := proto.Unmarshal(decoded.AuthInfoBytes, &authInfo); err != nil {
+				t.Fatal(err)
+			}
+
+			c.fee.Granter = authInfo.Fee.Granter
+		}
+
 		message, err := codectypes.NewAnyWithValue(c.msg)
 		if err != nil {
 			t.Fatal(err)
@@ -212,6 +272,7 @@ func buildTxVectors(t *testing.T) txVectors {
 			Sequence:      c.sequence,
 			GasLimit:      identityv1.IdentityGasLimit,
 			TimeoutHeight: c.timeoutHeight,
+			Fee:           c.fee,
 			TypeURL:       message.TypeUrl,
 			Message:       hex.EncodeToString(message.Value),
 			BodyBytes:     hex.EncodeToString(decoded.BodyBytes),

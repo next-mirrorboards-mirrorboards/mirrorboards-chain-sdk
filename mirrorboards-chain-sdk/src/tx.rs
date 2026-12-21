@@ -8,6 +8,7 @@ use buffa_types::google::protobuf::Any;
 use k256::ecdsa::signature::Signer as _;
 use k256::ecdsa::{Signature, SigningKey};
 
+use crate::proto::cosmos::base::v1beta1::Coin;
 use crate::proto::cosmos::crypto::secp256k1::PubKey;
 use crate::proto::cosmos::tx::signing::v1beta1::SignMode;
 use crate::proto::cosmos::tx::v1beta1::{
@@ -24,6 +25,18 @@ pub struct Signer<'a> {
     pub account_number: u64,
     /// Sekwencja konta.
     pub sequence: u64,
+}
+
+/// Opłata transakcji: jedna moneta, którą płaci podpisujący albo, przy `granter`, konto, które dało
+/// mu przydział opłat (feegrant). Pole `payer` opłaty zostaje puste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Payment<'a> {
+    /// Denominacja opłaty.
+    pub denom: &'a str,
+    /// Kwota opłaty w jednostkach denominacji.
+    pub amount: u128,
+    /// Adres konta, które płaci przydziałem; `None`: płaci podpisujący.
+    pub granter: Option<&'a str>,
 }
 
 /// Transakcja przed podpisem.
@@ -62,13 +75,15 @@ pub fn hash(tx: &[u8]) -> String {
 }
 
 /// Buduje transakcję z wiadomościami `messages` jednego podpisującego, z limitem gazu
-/// `gas_limit` i bez opłaty, dla łańcucha `chain_id`. `timeout_height` to wysokość, po której
+/// `gas_limit` i opłatą `payment` (`None`: bez opłaty, jak na łańcuchu Mirrorboards), dla
+/// łańcucha `chain_id`. `timeout_height` to wysokość, po której
 /// transakcja nie wejdzie do bloku (`TxBody.timeout_height`); 0 znaczy bez limitu, jak w Cosmos SDK.
 pub fn prepare(
     chain_id: &str,
     messages: Vec<Any>,
     signer: Signer<'_>,
     gas_limit: u64,
+    payment: Option<&Payment<'_>>,
     timeout_height: u64,
 ) -> Unsigned {
     let body_bytes = TxBody {
@@ -100,7 +115,19 @@ pub fn prepare(
             ..Default::default()
         }],
         fee: Fee {
+            amount: payment
+                .map(|payment| Coin {
+                    denom: payment.denom.to_owned(),
+                    amount: payment.amount.to_string(),
+                    ..Default::default()
+                })
+                .into_iter()
+                .collect(),
             gas_limit,
+            granter: payment
+                .and_then(|payment| payment.granter)
+                .unwrap_or_default()
+                .to_owned(),
             ..Default::default()
         }
         .into(),
