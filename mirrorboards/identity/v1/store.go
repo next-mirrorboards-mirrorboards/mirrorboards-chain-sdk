@@ -56,8 +56,7 @@ func NumbersKey() []byte {
 }
 
 // RevokedValue to wartość odwołania (collections.BoolValue, true). Nie jest pusta: ICS23 nie
-// liczy dowodu wpisu z pustą wartością, a taki wpis jako sąsiad psułby też dowody nieobecności
-// kluczy obok niego.
+// liczy dowodu wpisu z pustą wartością.
 func RevokedValue() []byte {
 	return []byte{1}
 }

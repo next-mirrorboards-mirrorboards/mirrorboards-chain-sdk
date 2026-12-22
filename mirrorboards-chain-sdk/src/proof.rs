@@ -10,8 +10,12 @@
 //! `proof`); obie implementacje czytają wektory `testdata/proof/vectors.json`.
 
 use ics23::commitment_proof::Proof;
-use ics23::{CommitmentProof, HostFunctionsManager as Hashes};
+use ics23::{
+    CommitmentProof, ExistenceProof, HashOp, HostFunctionsManager as Hashes, LeafOp,
+    NonExistenceProof, ProofSpec,
+};
 use prost::Message;
+use sha2::{Digest as _, Sha256};
 
 /// Dowód klucza w drzewie IAVL magazynu.
 pub const OP_IAVL: &str = "ics23:iavl";
@@ -178,7 +182,7 @@ pub fn verify_non_membership(
         return Ok(());
     }
 
-    if !ics23::verify_non_membership::<Hashes>(&leaf, &ics23::iavl_spec(), &store_root, key) {
+    if !ics23::verify_non_membership::<Hashes>(&leaf, &hashed_spec(), &store_root, key) {
         return Err(invalid(
             Reason::AbsenceNotProven,
             format!(
@@ -237,7 +241,7 @@ fn open(
         ));
     }
 
-    let leaf = decode(&leaf_op.data)?;
+    let mut leaf = decode(&leaf_op.data)?;
     let stores = decode(&store_op.data)?;
 
     if depth(&leaf) > MAX_DEPTH || depth(&stores) > MAX_DEPTH {
@@ -247,14 +251,8 @@ fn open(
         ));
     }
 
-    // Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
-    // nieistnienia, jak CommitmentProof.Calculate w Go, a bez sąsiadów to korzeń pustego
-    // magazynu.
-    let existence = match (&leaf.proof, member) {
-        (Some(Proof::Exist(exist)), true) => Some(exist),
-        (Some(Proof::Nonexist(nonexist)), false) => {
-            nonexist.left.as_ref().or(nonexist.right.as_ref())
-        }
+    match (&leaf.proof, member) {
+        (Some(Proof::Exist(_)), true) | (Some(Proof::Nonexist(_)), false) => {}
         (_, true) => {
             return Err(invalid(
                 Reason::NotExistence,
@@ -267,28 +265,46 @@ fn open(
                 "the key proof is not a non-existence proof",
             ));
         }
-    };
+    }
 
-    if !matches!(stores.proof, Some(Proof::Exist(_))) {
+    let Some(Proof::Exist(store_leaf)) = &stores.proof else {
         return Err(invalid(
             Reason::StoreNotExistence,
             "the store proof is not an existence proof",
         ));
+    };
+
+    if let Some(Proof::Nonexist(nonexist)) = &mut leaf.proof {
+        hash_neighbours(nonexist)?;
     }
 
+    // Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
+    // nieistnienia, jak CommitmentProof.Calculate w Go, a bez sąsiadów to korzeń pustego
+    // magazynu.
+    let existence = match &leaf.proof {
+        Some(Proof::Exist(exist)) => Some(exist),
+        Some(Proof::Nonexist(nonexist)) => nonexist.left.as_ref().or(nonexist.right.as_ref()),
+        _ => None,
+    };
     let store_root = match existence {
         Some(existence) => ics23::calculate_existence_root::<Hashes>(existence)
             .map_err(|error| invalid(Reason::StoreRoot, format!("store root: {error}")))?,
         None => EMPTY_STORE_ROOT.to_vec(),
     };
 
-    if !ics23::verify_membership::<Hashes>(
-        &stores,
-        &ics23::tendermint_spec(),
-        &root.to_vec(),
-        store.as_bytes(),
-        &store_root,
-    ) {
+    // ICS23 pilnuje tylko początku prefiksu liścia drzewa magazynów, więc dłuższy prefiks przesunąłby
+    // granicę nazwy magazynu.
+    let spec = ics23::tendermint_spec();
+    let prefix = |leaf: &Option<LeafOp>| leaf.as_ref().map(|leaf| leaf.prefix.clone());
+    if prefix(&store_leaf.leaf) != prefix(&spec.leaf_spec)
+        || !ics23::verify_membership::<Hashes>(
+            &stores,
+            &spec,
+            &root.to_vec(),
+            store.as_bytes(),
+            &store_root,
+        )
+    {
         return Err(invalid(
             Reason::StoreNotInRoot,
             format!(
@@ -300,6 +316,63 @@ fn open(
     }
 
     Ok((leaf, store_root))
+}
+
+/// Postać drzewa IAVL dla sąsiadów z [`hash_neighbours`]: wartość liścia jest już skrótem.
+fn hashed_spec() -> ProofSpec {
+    let mut spec = ics23::iavl_spec();
+    if let Some(leaf) = &mut spec.leaf_spec {
+        leaf.prehash_value = HashOp::NoHash.into();
+    }
+    spec
+}
+
+/// Zastępuje wartości sąsiadów w dowodzie nieistnienia ich skrótami. Liść IAVL i tak ma w sobie
+/// tylko skrót wartości, więc jego bajty i korzeń zostają te same, a ICS23 odrzuca pustą wartość,
+/// którą mają wpisy indeksów (`collections.KeySet`): bez tego brak klucza obok takiego wpisu nie
+/// miałby dowodu.
+///
+/// Przed zamianą sąsiad przechodzi całe sprawdzenie postaci `iavl_spec`: ICS23 pilnuje ścisłych
+/// prefiksów liścia i węzłów IAVL tylko przy dokładnie tej specyfikacji, więc [`hashed_spec`] ich nie
+/// pilnuje. Bez nich węzeł przesunąłby granicę prefiksu i klucza w bajtach prawdziwego liścia
+/// i dowiódł braku klucza, który jest.
+fn hash_neighbours(nonexist: &mut NonExistenceProof) -> Result<(), InvalidProof> {
+    for neighbour in [&mut nonexist.left, &mut nonexist.right]
+        .into_iter()
+        .flatten()
+    {
+        let iavl = is_iavl(neighbour);
+        let Some(leaf) = neighbour.leaf.as_mut().filter(|_| iavl) else {
+            return Err(invalid(
+                Reason::AbsenceNotProven,
+                format!(
+                    "the neighbour {} is not a leaf of an IAVL tree",
+                    hex::encode(&neighbour.key)
+                ),
+            ));
+        };
+        leaf.prehash_value = HashOp::NoHash.into();
+        neighbour.value = Sha256::digest(&neighbour.value).to_vec();
+    }
+    Ok(())
+}
+
+/// Czy liść i cała ścieżka dowodu mają postać `iavl_spec`. Postać nie zależy od wartości, więc
+/// sprawdza ją ICS23 na tym samym dowodzie z wartością, która nie jest pusta, i z korzeniem, który
+/// z niej wychodzi.
+fn is_iavl(leaf: &ExistenceProof) -> bool {
+    let probe = ExistenceProof {
+        value: vec![1],
+        ..leaf.clone()
+    };
+    let Ok(root) = ics23::calculate_existence_root::<Hashes>(&probe) else {
+        return false;
+    };
+    let (key, value) = (probe.key.clone(), probe.value.clone());
+    let commitment = CommitmentProof {
+        proof: Some(Proof::Exist(probe)),
+    };
+    ics23::verify_membership::<Hashes>(&commitment, &ics23::iavl_spec(), &root, &key, &value)
 }
 
 /// Najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych postaci,

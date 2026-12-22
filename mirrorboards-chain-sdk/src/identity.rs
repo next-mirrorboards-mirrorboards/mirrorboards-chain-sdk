@@ -18,8 +18,7 @@ pub const REVOCATIONS_PREFIX: u8 = 3;
 pub const NUMBERS_PREFIX: u8 = 4;
 
 /// Wartość odwołania (`collections.BoolValue`, true). Nie jest pusta: ICS23 nie liczy dowodu
-/// wpisu z pustą wartością, a taki wpis jako sąsiad psułby też dowody nieobecności kluczy obok
-/// niego.
+/// wpisu z pustą wartością.
 pub const REVOKED_VALUE: &[u8] = &[1];
 
 /// Klucz tożsamości o numerze: przedrostek i numer jako 8 bajtów big-endian.

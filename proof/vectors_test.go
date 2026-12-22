@@ -2,6 +2,7 @@ package proof_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"cosmossdk.io/log"
@@ -85,6 +87,12 @@ func unhex(t *testing.T, text string) []byte {
 
 // emptyStore to magazyn łańcucha, do którego nic nie zapisano.
 const emptyStore = "empty"
+
+// boundaryStore to magazyn łańcucha z kluczem, którego liść da się przeciąć w innym miejscu.
+const boundaryStore = "boundary"
+
+// indexStore to magazyn łańcucha z indeksem, którego wpisy nie mają wartości.
+const indexStore = "index"
 
 // chain to magazyn łańcucha z magazynami o podanych nazwach, jak w węźle.
 type chain struct {
@@ -272,7 +280,7 @@ func build(t *testing.T) Vectors {
 	old.Root = oldRoot
 	cases = append(cases, old)
 
-	// Przerobione dowody nieobecności (przegląd K11): prawdziwe dowody istnienia innych wpisów
+	// Przerobione dowody nieobecności: prawdziwe dowody istnienia innych wpisów
 	// złożone w dowód nieobecności, który nie dowodzi, że klucza nie ma, i prawdziwy dowód
 	// nieobecności w kształcie, którego weryfikator nie przyjmuje (partia).
 	exist := func(key []byte) *ics23.ExistenceProof {
@@ -332,7 +340,7 @@ func build(t *testing.T) Vectors {
 			encode(t, echoOps, nonexist(echoKey, exist(identityv1.IdentityKey(5)), exist(identityv1.IdentityKey(8)))), echoKey, proof.ReasonAbsenceNotProven),
 		absent("absence with the value of another leaf",
 			encode(t, notRevokedOps, nonexist(notRevokedKey, &foreignLeaf, genuine.Right)), notRevokedKey, proof.ReasonStoreNotInRoot),
-		// Ścieżki dłuższe niż limit głębokości (przegląd K12, Ś2): odrzucone przed liczeniem skrótów.
+		// Ścieżki dłuższe niż limit głębokości: odrzucone przed liczeniem skrótów.
 		member("key proof deeper than the depth limit",
 			encode(t, echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: deep(exist(echoKey))}}), echoKey, echo, proof.ReasonTooDeep),
 		absent("absence with a neighbour deeper than the depth limit",
@@ -341,7 +349,7 @@ func build(t *testing.T) Vectors {
 			storeOps(echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: deep(stores.GetExist())}}), echoKey, echo, proof.ReasonTooDeep),
 	)
 
-	// Pusty magazyn (M3 planu lekkiego klienta): dowód nieistnienia bez sąsiadów i magazyn
+	// Pusty magazyn: dowód nieistnienia bez sąsiadów i magazyn
 	// z korzeniem pustego drzewa w drzewie magazynów. Bez sąsiadów w magazynie, który nie jest
 	// pusty, nic nie dowodzi braku. Osobny łańcuch, żeby korzenie powyżej (wpisane w rekordy
 	// mirrorlink aura-chain-sdk) się nie zmieniły.
@@ -367,6 +375,148 @@ func build(t *testing.T) Vectors {
 		in("acc", absent("empty store proof for a store that is not empty", relabel(emptyOps, 1, []byte("acc")), emptyKey, proof.ReasonStoreNotInRoot)),
 		absent("absence without neighbours in a store that is not empty",
 			encode(t, notRevokedOps, nonexist(notRevokedKey, nil, nil)), notRevokedKey, proof.ReasonStoreNotInRoot),
+	)
+
+	// Sąsiad z pustą wartością: indeksy magazynów (collections.KeySet) nie mają wartości, a leżą
+	// obok wpisów, o których brak pyta się z dowodem. Osobny łańcuch, jak wyżej.
+	i := newChain(t, "acc", indexStore)
+	head, content, index, next := []byte("\x01head"), []byte("\x02content"), []byte("\x03index"), []byte("\x04next")
+	i.set(indexStore, head, []byte("head"))
+	i.set(indexStore, index, []byte{})
+	i.set(indexStore, next, []byte("next"))
+	i.commit = i.store.Commit()
+	indexed := func(c Case) Case {
+		c.Store = indexStore
+		c.Root = hex.EncodeToString(i.commit.Hash)
+
+		return c
+	}
+	beforeIndex, afterIndex := i.prove(indexStore, content), i.prove(indexStore, []byte("\x03jndex"))
+	proven := decode(t, beforeIndex).GetNonexist()
+	if proven == nil || proven.Right == nil || !bytes.Equal(proven.Right.Key, index) || len(proven.Right.Value) != 0 {
+		t.Fatalf("the right neighbour of %x is not the index entry without a value", content)
+	}
+	valued := *proven.Right
+	valued.Value = []byte("value")
+	digest := sha256.Sum256(nil)
+	unhashed := *proven.Right
+	unhashed.Value = digest[:]
+	unhashedLeaf := *proven.Right.Leaf
+	unhashedLeaf.PrehashValue = ics23.HashOp_NO_HASH
+	unhashed.Leaf = &unhashedLeaf
+	nextProof := decode(t, i.prove(indexStore, next)).GetExist()
+	cases = append(cases,
+		indexed(absent("absence before a neighbour with an empty value", beforeIndex, content, "")),
+		indexed(absent("absence after a neighbour with an empty value", afterIndex, []byte("\x03jndex"), "")),
+		indexed(absent("absence with a value given to the neighbour that has none",
+			encode(t, beforeIndex, nonexist(content, proven.Left, &valued)), content, proof.ReasonAbsenceNotProven)),
+		indexed(absent("absence with a neighbour that gives the hash of its value as the value",
+			encode(t, beforeIndex, nonexist(content, proven.Left, &unhashed)), content, proof.ReasonAbsenceNotProven)),
+		indexed(absent("absence of the entry with an empty value between its neighbours",
+			encode(t, i.prove(indexStore, index), nonexist(index, proven.Left, nextProof)), index, proof.ReasonAbsenceNotProven)),
+		indexed(member("an entry with an empty value has no membership proof", i.prove(indexStore, index), index, []byte{}, proof.ReasonEmptyValue)),
+	)
+
+	// Rodzaj i klucz każdej operacji, korzeń i postać dowodu magazynu: węzeł podaje je sam, więc
+	// zgodność reszty dowodu nie wystarcza.
+	retype := func(ops []Op, index int, kind string) []Op {
+		copied := append([]Op(nil), ops...)
+		copied[index].Type = kind
+
+		return copied
+	}
+	rootless := member("no root", echoOps, echoKey, echo, proof.ReasonEmptyRoot)
+	rootless.Root = ""
+	cases = append(cases,
+		rootless,
+		member("key operation of another kind", retype(echoOps, 0, proof.OpSimple), echoKey, echo, proof.ReasonKeyOperation),
+		member("key operation for another key", relabel(echoOps, 0, identityv1.IdentityKey(8)), echoKey, echo, proof.ReasonKeyOperation),
+		member("store operation of another kind", retype(echoOps, 1, proof.OpIAVL), echoKey, echo, proof.ReasonStoreOperation),
+		member("store operation for another store", relabel(echoOps, 1, []byte("acc")), echoKey, echo, proof.ReasonStoreOperation),
+		member("store proof that is not an existence proof", storeOps(echoOps, nonexist([]byte(identityv1.StoreKey), nil, nil)), echoKey, echo, proof.ReasonStoreNotExistence),
+		absent("absence with a right neighbour deeper than the depth limit",
+			encode(t, notRevokedOps, nonexist(notRevokedKey, genuine.Left, deep(genuine.Right))), notRevokedKey, proof.ReasonTooDeep),
+		indexed(absent("absence with a left neighbour that gives the hash of its value as the value",
+			encode(t, afterIndex, nonexist([]byte("\x03jndex"), &unhashed, nextProof)), []byte("\x03jndex"), proof.ReasonAbsenceNotProven)),
+	)
+
+	// Liść przecięty w innym miejscu (cut): te same bajty z inną granicą prefiksu i klucza. Klucz
+	// 01 01 05 kończy się bajtem 1 i jednym bajtem, więc uchodziłby za wpis o kluczu 05, który leży
+	// za ostatnim wpisem magazynu, i zakryłby wpis 04.
+	b := newChain(t, "acc", boundaryStore)
+	first, long, present := []byte{0x00}, []byte{0x01, 0x01, 0x05}, []byte{0x04}
+	for _, key := range [][]byte{first, long, present} {
+		b.set(boundaryStore, key, []byte("value"))
+	}
+	b.commit = b.store.Commit()
+	bounded := func(c Case) Case {
+		c.Store = boundaryStore
+		c.Root = hex.EncodeToString(b.commit.Hash)
+
+		return c
+	}
+	leafOf := func(key []byte) *ics23.ExistenceProof {
+		return decode(t, b.prove(boundaryStore, key)).GetExist()
+	}
+	whole := leafOf(long)
+	cuts := cut(whole)
+	if len(cuts) != 1 || !bytes.Equal(cuts[0].Key, []byte{0x05}) {
+		t.Fatalf("the leaf %x has %d other boundaries, want one with the key 05", long, len(cuts))
+	}
+	presentOps := b.prove(boundaryStore, present)
+	cases = append(cases,
+		bounded(absent("absence of an entry before a leaf with another boundary of its key",
+			encode(t, presentOps, nonexist(present, leafOf(first), cuts[0])), present, proof.ReasonAbsenceNotProven)),
+		bounded(absent("absence of an entry between a leaf and the same leaf with another boundary of its key",
+			encode(t, presentOps, nonexist(present, whole, cuts[0])), present, proof.ReasonAbsenceNotProven)),
+	)
+
+	bent := *genuine.Left
+	bent.Path = slices.Clone(genuine.Left.Path)
+	step := *bent.Path[0]
+	step.Prefix = append([]byte{0xff}, step.Prefix...)
+	bent.Path[0] = &step
+	bentOps := encode(t, notRevokedOps, nonexist(notRevokedKey, &bent, genuine.Right))
+	cases = append(cases,
+		absent("absence with a neighbour whose path is not of an IAVL tree", bentOps, notRevokedKey, proof.ReasonAbsenceNotProven),
+		absent("absence with that neighbour and a store proof that is not an existence proof",
+			storeOps(bentOps, nonexist([]byte(identityv1.StoreKey), nil, nil)), notRevokedKey, proof.ReasonStoreNotExistence),
+	)
+
+	// Nazwa magazynu przecięta tak samo jak klucz: liść magazynu "x\x03foo" uchodziłby za "foo".
+	n := newChain(t, "acc", "x\x03foo")
+	n.set("x\x03foo", present, []byte("value"))
+	n.commit = n.store.Commit()
+	nameOps := n.prove("x\x03foo", present)
+	var named ics23.CommitmentProof
+	if err := named.Unmarshal(unhex(t, nameOps[1].Data)); err != nil {
+		t.Fatal(err)
+	}
+	names := cut(named.GetExist())
+	if len(names) != 1 || string(names[0].Key) != "foo" {
+		t.Fatalf("the leaf of the store has %d other boundaries, want one with the name foo", len(names))
+	}
+	renamed := member("store proof with another boundary of the name of its store",
+		relabel(storeOps(nameOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: names[0]}}), 1, []byte("foo")),
+		present, []byte("value"), proof.ReasonStoreNotInRoot)
+	renamed.Store = "foo"
+	renamed.Root = hex.EncodeToString(n.commit.Hash)
+	cases = append(cases, renamed)
+
+	// Liść magazynu bez prefiksu i dowód magazynu bez liścia.
+	bare := func(change func(*ics23.ExistenceProof)) []Op {
+		leaf := *stores.GetExist()
+		change(&leaf)
+
+		return storeOps(echoOps, &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: &leaf}})
+	}
+	cases = append(cases,
+		member("store proof with a leaf without its prefix", bare(func(leaf *ics23.ExistenceProof) {
+			op := *leaf.Leaf
+			op.Prefix = nil
+			leaf.Leaf = &op
+		}), echoKey, echo, proof.ReasonStoreNotInRoot),
+		member("store proof without a leaf", bare(func(leaf *ics23.ExistenceProof) { leaf.Leaf = nil }), echoKey, echo, proof.ReasonStoreNotInRoot),
 	)
 
 	return Vectors{

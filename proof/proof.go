@@ -144,7 +144,7 @@ func VerifyNonMembership(root []byte, store string, ops []Op, key []byte) error 
 		return nil
 	}
 
-	if !ics23.VerifyNonMembership(ics23.IavlSpec, storeRoot, leaf, key) {
+	if !ics23.VerifyNonMembership(hashedSpec, storeRoot, leaf, key) {
 		return invalid(ReasonAbsenceNotProven, "key %x is not proven absent from store %q", key, store)
 	}
 
@@ -199,6 +199,10 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 		return nil, nil, invalid(ReasonStoreNotExistence, "the store proof is not an existence proof")
 	}
 
+	if err := hashNeighbours(leaf.GetNonexist()); err != nil {
+		return nil, nil, err
+	}
+
 	// Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
 	// nieistnienia, a bez sąsiadów to korzeń pustego magazynu.
 	empty := emptyStoreRoot
@@ -210,11 +214,68 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 		}
 	}
 
-	if !ics23.VerifyMembership(ics23.TendermintSpec, root, stores, []byte(store), storeRoot) {
+	// ICS23 pilnuje tylko początku prefiksu liścia drzewa magazynów, więc dłuższy prefiks przesunąłby
+	// granicę nazwy magazynu.
+	if !bytes.Equal(stores.GetExist().GetLeaf().GetPrefix(), ics23.TendermintSpec.LeafSpec.Prefix) ||
+		!ics23.VerifyMembership(ics23.TendermintSpec, root, stores, []byte(store), storeRoot) {
 		return nil, nil, invalid(ReasonStoreNotInRoot, "store %q with root %x is not in the chain root %x", store, storeRoot, root)
 	}
 
 	return leaf, storeRoot, nil
+}
+
+// hashedSpec to postać drzewa IAVL dla sąsiadów z hashNeighbours: wartość liścia jest już skrótem.
+var hashedSpec = func() *ics23.ProofSpec {
+	leaf := *ics23.IavlSpec.LeafSpec
+	leaf.PrehashValue = ics23.HashOp_NO_HASH
+	spec := *ics23.IavlSpec
+	spec.LeafSpec = &leaf
+
+	return &spec
+}()
+
+// hashNeighbours zastępuje wartości sąsiadów w dowodzie nieistnienia ich skrótami. Liść IAVL i tak
+// ma w sobie tylko skrót wartości, więc jego bajty i korzeń zostają te same, a ICS23 odrzuca pustą
+// wartość, którą mają wpisy indeksów (collections.KeySet): bez tego brak klucza obok takiego wpisu
+// nie miałby dowodu.
+//
+// Przed zamianą sąsiad przechodzi całe sprawdzenie postaci IavlSpec: ICS23 pilnuje ścisłych
+// prefiksów liścia i węzłów IAVL tylko przy dokładnie tej specyfikacji, więc hashedSpec ich nie
+// pilnuje. Bez nich węzeł przesunąłby granicę prefiksu i klucza w bajtach prawdziwego liścia
+// i dowiódł braku klucza, który jest.
+func hashNeighbours(nonexist *ics23.NonExistenceProof) error {
+	for _, neighbour := range []*ics23.ExistenceProof{nonexist.GetLeft(), nonexist.GetRight()} {
+		if neighbour == nil {
+			continue
+		}
+
+		if !isIAVL(neighbour) {
+			return invalid(ReasonAbsenceNotProven, "the neighbour %x is not a leaf of an IAVL tree", neighbour.Key)
+		}
+
+		hash := sha256.Sum256(neighbour.Value)
+		neighbour.Value = hash[:]
+		neighbour.Leaf.PrehashValue = ics23.HashOp_NO_HASH
+	}
+
+	return nil
+}
+
+// isIAVL mówi, czy liść i cała ścieżka dowodu mają postać IavlSpec. Postać nie zależy od wartości,
+// więc sprawdza ją ICS23 na tym samym dowodzie z wartością, która nie jest pusta, i z korzeniem,
+// który z niej wychodzi.
+func isIAVL(leaf *ics23.ExistenceProof) bool {
+	probe := *leaf
+	probe.Value = []byte{1}
+
+	root, err := probe.Calculate()
+	if err != nil {
+		return false
+	}
+
+	commitment := &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: &probe}}
+
+	return ics23.VerifyMembership(ics23.IavlSpec, root, commitment, probe.Key, probe.Value)
 }
 
 // depth to najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych
