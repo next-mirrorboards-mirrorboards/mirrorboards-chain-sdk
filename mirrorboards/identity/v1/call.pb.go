@@ -43,7 +43,8 @@ type CallContent struct {
 	CatalogVersion uint64 `protobuf:"varint,4,opt,name=catalog_version,json=catalogVersion,proto3" json:"catalog_version,omitempty"`
 	// Instancja strażnika, którą strażnik podał w widoku przed podpisem: 16 bajtów, losowanych
 	// przy każdym wejściu w obsługę (FW-321). Podpis przechodzi przez dokładnie jeden proces
-	// strażnika.
+	// strażnika, chyba że ktoś sklonuje sam proces (np. z migawki maszyny bez TEE), bo klon dzieli
+	// instancję.
 	GuardInstance []byte `protobuf:"bytes,5,opt,name=guard_instance,json=guardInstance,proto3" json:"guard_instance,omitempty"`
 	// Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
 	Method string `protobuf:"bytes,6,opt,name=method,proto3" json:"method,omitempty"`

@@ -24,7 +24,8 @@ message CallContent {
   uint64 catalog_version = 4;
   // Instancja strażnika, którą strażnik podał w widoku przed podpisem: 16 bajtów, losowanych
   // przy każdym wejściu w obsługę (FW-321). Podpis przechodzi przez dokładnie jeden proces
-  // strażnika.
+  // strażnika, chyba że ktoś sklonuje sam proces (np. z migawki maszyny bez TEE), bo klon dzieli
+  // instancję.
   bytes guard_instance = 5;
   // Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
   string method = 6;

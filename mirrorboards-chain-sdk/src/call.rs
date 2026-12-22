@@ -8,7 +8,8 @@
 //! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, typ usługi,
 //! wersja wpisu katalogu i instancja strażnika, metoda, skrót delegacji), i sprawdza długość
 //! skrótu ciała, nonce i czas. Wersję i instancję dzwoniący bierze z widoku strażnika tuż przed
-//! podpisem (FW-311, FW-321): podpis przechodzi przez dokładnie jeden proces strażnika. Skrót
+//! podpisem (FW-311, FW-321): podpis przechodzi przez dokładnie jeden proces strażnika, chyba że
+//! ktoś sklonuje sam proces (np. z migawki maszyny bez TEE), bo klon dzieli instancję. Skrót
 //! ciała porównuje [`VerifiedCall::check_body`] na końcu, gdy strażnik przeczyta ciało. Nonce
 //! wraca do strażnika, który pamięta go do [`VerifiedCall::expires_ms`].
 //!
@@ -140,9 +141,9 @@ pub enum CallError {
     /// Podpis jest dla innego typu usługi (`service_type`).
     #[error("the call is signed for another service type")]
     ServiceType,
-    /// Podpis jest dla innej wersji wpisu katalogu albo innej instancji strażnika (`guard`):
-    /// dzwoniący czyta je z widoku strażnika przed podpisem i podpisuje jeszcze raz sam,
-    /// jeśli chce.
+    /// Podpis jest dla innej wersji wpisu katalogu albo innej instancji strażnika (`guard`).
+    /// Dzwoniący czyta je z widoku strażnika przed podpisem i nie ponawia sam takiego wywołania
+    /// (FW-321): mogło wykonać się u uruchomienia, dla którego je podpisał.
     #[error("the call is signed for another version or instance of the guard")]
     Guard,
     /// Podpis jest dla innej metody (`method`).
