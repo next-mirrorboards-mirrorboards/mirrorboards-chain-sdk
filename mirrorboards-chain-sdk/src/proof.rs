@@ -11,7 +11,7 @@
 
 use ics23::commitment_proof::Proof;
 use ics23::{
-    CommitmentProof, ExistenceProof, HashOp, HostFunctionsManager as Hashes, LeafOp,
+    CommitmentProof, ExistenceProof, HashOp, HostFunctionsManager as Hashes, InnerOp, LeafOp,
     NonExistenceProof, ProofSpec,
 };
 use prost::Message;
@@ -365,10 +365,14 @@ fn hash_neighbours(nonexist: &mut NonExistenceProof) -> Result<(), InvalidProof>
     Ok(())
 }
 
-/// Czy liść i cała ścieżka dowodu mają postać `iavl_spec`. Postać nie zależy od wartości, więc
-/// sprawdza ją ICS23 na tym samym dowodzie z wartością, która nie jest pusta, i z korzeniem, który
-/// z niej wychodzi.
+/// Czy liść i cała ścieżka dowodu mają postać `iavl_spec`, a każdy węzeł ścieżki dwoje dzieci
+/// ([`has_two_children`]). Postać nie zależy od wartości, więc sprawdza ją ICS23 na tym samym dowodzie
+/// z wartością, która nie jest pusta, i z korzeniem, który z niej wychodzi.
 fn is_iavl(leaf: &ExistenceProof) -> bool {
+    let spec = ics23::iavl_spec();
+    if !leaf.path.iter().all(|step| has_two_children(step, &spec)) {
+        return false;
+    }
     let probe = ExistenceProof {
         value: vec![1],
         ..leaf.clone()
@@ -380,7 +384,30 @@ fn is_iavl(leaf: &ExistenceProof) -> bool {
     let commitment = CommitmentProof {
         proof: Some(Proof::Exist(probe)),
     };
-    ics23::verify_membership::<Hashes>(&commitment, &ics23::iavl_spec(), &root, &key, &value)
+    ics23::verify_membership::<Hashes>(&commitment, &spec, &root, &key, &value)
+}
+
+/// Czy węzeł `step` ma przed dzieckiem ścieżki albo za nim dokładnie jedno drugie dziecko. ICS23
+/// sprawdza długość prefiksu i sufiksu osobno, a porządek sąsiadów czyta tylko z węzła, w którym jedno
+/// pasuje do drugiego. Węzeł, którego rozmiar i wersja zajmują razem ponad 10 bajtów (na przykład od
+/// 2^27 wpisów i wersji 2^34), też tu odpada.
+fn has_two_children(step: &InnerOp, spec: &ProofSpec) -> bool {
+    let Some(inner) = &spec.inner_spec else {
+        return false;
+    };
+    let size = |length: i32| usize::try_from(length).unwrap_or_default();
+    let child = size(inner.child_size);
+    let prefix = size(inner.min_prefix_length)..=size(inner.max_prefix_length);
+    if step.suffix.len() == child {
+        prefix.contains(&step.prefix.len())
+    } else {
+        step.suffix.is_empty()
+            && step
+                .prefix
+                .len()
+                .checked_sub(child)
+                .is_some_and(|before| prefix.contains(&before))
+    }
 }
 
 /// Najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych postaci,

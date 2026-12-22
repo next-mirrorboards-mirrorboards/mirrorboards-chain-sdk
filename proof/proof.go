@@ -264,10 +264,16 @@ func hashNeighbours(nonexist *ics23.NonExistenceProof) error {
 	return nil
 }
 
-// isIAVL mówi, czy liść i cała ścieżka dowodu mają postać IavlSpec. Postać nie zależy od wartości,
-// więc sprawdza ją ICS23 na tym samym dowodzie z wartością, która nie jest pusta, i z korzeniem,
-// który z niej wychodzi.
+// isIAVL mówi, czy liść i cała ścieżka dowodu mają postać IavlSpec, a każdy węzeł ścieżki dwoje dzieci
+// (hasTwoChildren). Postać nie zależy od wartości, więc sprawdza ją ICS23 na tym samym dowodzie
+// z wartością, która nie jest pusta, i z korzeniem, który z niej wychodzi.
 func isIAVL(leaf *ics23.ExistenceProof) bool {
+	for _, step := range leaf.Path {
+		if !hasTwoChildren(step) {
+			return false
+		}
+	}
+
 	probe := *leaf
 	probe.Value = []byte{1}
 
@@ -279,6 +285,24 @@ func isIAVL(leaf *ics23.ExistenceProof) bool {
 	commitment := &ics23.CommitmentProof{Proof: &ics23.CommitmentProof_Exist{Exist: &probe}}
 
 	return ics23.VerifyMembership(ics23.IavlSpec, root, commitment, probe.Key, probe.Value)
+}
+
+// hasTwoChildren mówi, czy węzeł step ma przed dzieckiem ścieżki albo za nim dokładnie jedno drugie
+// dziecko. ICS23 sprawdza długość prefiksu i sufiksu osobno, a porządek sąsiadów czyta tylko z węzła,
+// w którym jedno pasuje do drugiego. Węzeł, którego rozmiar i wersja zajmują razem ponad 10 bajtów (na
+// przykład od 2^27 wpisów i wersji 2^34), też tu odpada.
+func hasTwoChildren(step *ics23.InnerOp) bool {
+	spec := ics23.IavlSpec.InnerSpec
+	child, least, most := int(spec.ChildSize), int(spec.MinPrefixLength), int(spec.MaxPrefixLength)
+	prefix := len(step.GetPrefix())
+	switch len(step.GetSuffix()) {
+	case child:
+		return least <= prefix && prefix <= most
+	case 0:
+		return least+child <= prefix && prefix <= most+child
+	default:
+		return false
+	}
 }
 
 // depth to najdłuższa ścieżka dowodu istnienia albo nieistnienia (sąsiadów); zero dla innych
