@@ -271,6 +271,18 @@ fn content_hashes_the_body_and_a_signed_call_verifies() {
         call::verify(&signed, &key, &elsewhere, now),
         Err(CallError::Lease)
     );
+
+    // Bez najmu po stronie strażnika nie przechodzi nic, także podpis dla pustego najmu.
+    let unleased = Request {
+        lease: "",
+        ..request
+    };
+    let empty = call::sign(&call::content(&unleased, body, now, &nonce), &private_key).unwrap();
+    assert_eq!(call::screen(&empty, &unleased, now), Err(CallError::Lease));
+    assert_eq!(
+        call::verify(&empty, &key, &unleased, now),
+        Err(CallError::Lease)
+    );
 }
 
 #[test]

@@ -308,7 +308,8 @@ fn check_content(
         return Err(CallError::Target);
     }
 
-    if content.lease != request.lease {
+    // Strażnik bez najmu nie przyjmuje żadnego wywołania, także podpisanego dla pustego najmu.
+    if request.lease.is_empty() || content.lease != request.lease {
         return Err(CallError::Lease);
     }
 

@@ -189,6 +189,11 @@ def cases():
         refused("the lease in capitals", signed(content(lease=LEASE.upper())), "lease"),
         refused("the lease with a slash at the end", signed(content(lease=LEASE + "/")), "lease"),
         refused("the deployment of the lease", signed(content(lease=f"{OWNER}/7")), "lease"),
+        # A call replayed at the guard of another lease differs in the lease and the instance: the
+        # lease is compared first, so the guard names the lease (plan K18.7, section 5).
+        refused("another lease and another guard instance", signed(content(lease=f"{OWNER}/8/1/1/{PROVIDER}", instance=bytes(INSTANCE_LENGTH))), "lease"),
+        refused("another lease and another service type", signed(content(lease=f"{OWNER}/8/1/1/{PROVIDER}", service_type="xboards.echo.v1.Other")), "lease"),
+        refused("another service and another lease", signed(content(target="acme/echo", lease=f"{OWNER}/8/1/1/{PROVIDER}")), "target"),
         refused("no service type", signed(content(service_type="")), "service_type"),
         refused("another service type", signed(content(service_type="xboards.echo.v1.Other")), "service_type"),
         # The version and the instance of the guard: one error, which the guard names with what it
