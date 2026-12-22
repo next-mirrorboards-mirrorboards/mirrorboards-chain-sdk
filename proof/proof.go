@@ -45,7 +45,7 @@ const (
 	ReasonKeyOperation Reason = "key_operation"
 	// ReasonStoreOperation: druga operacja nie jest dowodem pytanego magazynu.
 	ReasonStoreOperation Reason = "store_operation"
-	// ReasonUndecodable: dane operacji nie są dowodem ICS23.
+	// ReasonUndecodable: dane operacji nie są kanonicznymi bajtami dowodu ICS23.
 	ReasonUndecodable Reason = "undecodable"
 	// ReasonNotExistence: dowód klucza przy obecności nie jest dowodem istnienia.
 	ReasonNotExistence Reason = "not_existence"
@@ -53,9 +53,7 @@ const (
 	ReasonNotNonExistence Reason = "not_non_existence"
 	// ReasonStoreNotExistence: dowód magazynu nie jest dowodem istnienia.
 	ReasonStoreNotExistence Reason = "store_not_existence"
-	// ReasonStoreRoot: z dowodu klucza nie da się policzyć korzenia magazynu.
-	ReasonStoreRoot Reason = "store_root"
-	// ReasonStoreNotInRoot: korzeń magazynu nie należy do korzenia łańcucha.
+	// ReasonStoreNotInRoot: korzeń magazynu, jaki daje dowód klucza, nie należy do korzenia łańcucha.
 	ReasonStoreNotInRoot Reason = "store_not_in_root"
 	// ReasonValueNotProven: dowód nie dowodzi wartości klucza.
 	ReasonValueNotProven Reason = "value_not_proven"
@@ -199,6 +197,11 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 		return nil, nil, invalid(ReasonStoreNotExistence, "the store proof is not an existence proof")
 	}
 
+	// Postać sprawdza się przed korzeniem: ICS23 w Go i w Rust różnie liczą skróty operacji spoza niej.
+	if exist := leaf.GetExist(); exist != nil && !isIAVL(exist) {
+		return nil, nil, invalid(ReasonValueNotProven, "the proof of %x is not of a leaf of an IAVL tree", key)
+	}
+
 	if err := hashNeighbours(leaf.GetNonexist()); err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +213,7 @@ func open(root []byte, store string, ops []Op, key []byte, member bool) (*ics23.
 	if nonexist := leaf.GetNonexist(); nonexist == nil || nonexist.GetLeft() != nil || nonexist.GetRight() != nil {
 		storeRoot, err = leaf.Calculate()
 		if err != nil {
-			return nil, nil, invalid(ReasonStoreRoot, "store root: %v", err)
+			return nil, nil, invalid(ReasonStoreNotInRoot, "store root: %v", err)
 		}
 	}
 
@@ -292,10 +295,23 @@ func depth(proof *ics23.CommitmentProof) int {
 	return 0
 }
 
+// decode czyta dowód operacji i przyjmuje tylko jego kanoniczne bajty: te, które daje ponowne
+// zakodowanie. Dekodery Go i Rust różnie traktują nieznane pola, więc bez tego ten sam dowód mógłby
+// przejść w jednym języku, a w drugim nie. Węzeł oddaje kanoniczne bajty. Powód odmowy jest jeden, bo
+// od dekodera zależy, czy obcy zapis w ogóle się odczyta.
 func decode(data []byte) (*ics23.CommitmentProof, error) {
 	var proof ics23.CommitmentProof
 	if err := proof.Unmarshal(data); err != nil {
 		return nil, invalid(ReasonUndecodable, "%v", err)
+	}
+
+	canonical, err := proof.Marshal()
+	if err != nil {
+		return nil, invalid(ReasonUndecodable, "%v", err)
+	}
+
+	if !bytes.Equal(canonical, data) {
+		return nil, invalid(ReasonUndecodable, "the bytes of the proof are not canonical")
 	}
 
 	return &proof, nil

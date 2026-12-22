@@ -74,7 +74,7 @@ pub enum Reason {
     KeyOperation,
     /// Druga operacja nie jest dowodem pytanego magazynu.
     StoreOperation,
-    /// Dane operacji nie są dowodem ICS23.
+    /// Dane operacji nie są kanonicznymi bajtami dowodu ICS23.
     Undecodable,
     /// Dowód klucza przy obecności nie jest dowodem istnienia.
     NotExistence,
@@ -82,9 +82,7 @@ pub enum Reason {
     NotNonExistence,
     /// Dowód magazynu nie jest dowodem istnienia.
     StoreNotExistence,
-    /// Z dowodu klucza nie da się policzyć korzenia magazynu.
-    StoreRoot,
-    /// Korzeń magazynu nie należy do korzenia łańcucha.
+    /// Korzeń magazynu, jaki daje dowód klucza, nie należy do korzenia łańcucha.
     StoreNotInRoot,
     /// Dowód nie dowodzi wartości klucza.
     ValueNotProven,
@@ -107,7 +105,6 @@ impl Reason {
             Reason::NotExistence => "not_existence",
             Reason::NotNonExistence => "not_non_existence",
             Reason::StoreNotExistence => "store_not_existence",
-            Reason::StoreRoot => "store_root",
             Reason::StoreNotInRoot => "store_not_in_root",
             Reason::ValueNotProven => "value_not_proven",
             Reason::AbsenceNotProven => "absence_not_proven",
@@ -274,8 +271,19 @@ fn open(
         ));
     };
 
-    if let Some(Proof::Nonexist(nonexist)) = &mut leaf.proof {
-        hash_neighbours(nonexist)?;
+    // Postać sprawdza się przed korzeniem: ICS23 w Go i w Rust różnie liczą skróty operacji spoza niej.
+    match &mut leaf.proof {
+        Some(Proof::Exist(exist)) if !is_iavl(exist) => {
+            return Err(invalid(
+                Reason::ValueNotProven,
+                format!(
+                    "the proof of {} is not of a leaf of an IAVL tree",
+                    hex::encode(key)
+                ),
+            ));
+        }
+        Some(Proof::Nonexist(nonexist)) => hash_neighbours(nonexist)?,
+        _ => {}
     }
 
     // Korzeń magazynu liczy się z dowodu klucza: z dowodu istnienia albo z sąsiada w dowodzie
@@ -288,7 +296,7 @@ fn open(
     };
     let store_root = match existence {
         Some(existence) => ics23::calculate_existence_root::<Hashes>(existence)
-            .map_err(|error| invalid(Reason::StoreRoot, format!("store root: {error}")))?,
+            .map_err(|error| invalid(Reason::StoreNotInRoot, format!("store root: {error}")))?,
         None => EMPTY_STORE_ROOT.to_vec(),
     };
 
@@ -390,8 +398,20 @@ fn depth(proof: &CommitmentProof) -> usize {
     }
 }
 
+/// Czyta dowód operacji i przyjmuje tylko jego kanoniczne bajty: te, które daje ponowne zakodowanie.
+/// Dekodery Go i Rust różnie traktują nieznane pola, więc bez tego ten sam dowód mógłby przejść
+/// w jednym języku, a w drugim nie. Węzeł oddaje kanoniczne bajty. Powód odmowy jest jeden, bo od
+/// dekodera zależy, czy obcy zapis w ogóle się odczyta.
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
-    CommitmentProof::decode(data).map_err(|error| invalid(Reason::Undecodable, error.to_string()))
+    let proof = CommitmentProof::decode(data)
+        .map_err(|error| invalid(Reason::Undecodable, error.to_string()))?;
+    if proof.encode_to_vec() != data {
+        return Err(invalid(
+            Reason::Undecodable,
+            "the bytes of the proof are not canonical",
+        ));
+    }
+    Ok(proof)
 }
 
 #[cfg(test)]

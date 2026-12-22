@@ -205,6 +205,19 @@ powodem, więc zmiana, która odrzuca ją z innego powodu, nie przejdzie po cich
 go test -run TestProofVectors ./proof -update   # zapisuje wektory
 ```
 
+`proof` przyjmuje tylko kanoniczne bajty każdej operacji: te, które daje ponowne zakodowanie
+dowodu. Dekodery Go i Rust różnie traktują nieznane pola, a na ten sam dowód ma być jedna odpowiedź.
+Pilnuje tego test różnicowy: `TestVerdicts` w Go zapisuje w `testdata/proof/verdicts.jsonl` wrogie
+dowody (zmienione pola i bajty, obcy zapis na każdym poziomie) ze swoją odpowiedzią, a test Rust
+`verdicts_are_the_verdicts_of_go` musi dać tę samą, z tym samym powodem. Długi przebieg idzie przez
+potok, z innym ziarnem za każdym razem:
+
+```
+mkfifo /tmp/verdicts
+go test ./proof -run TestLongVerdicts -timeout 0 -verdicts /tmp/verdicts -verdict-seed 7 -verdict-rounds 1000000 &
+VERDICTS=/tmp/verdicts cargo test --release -p mirrorboards-chain-sdk --test proof long_verdicts -- --ignored --nocapture
+```
+
 Klient Rust pobiera wpis z dowodem przez `cosmos.base.tendermint.v1beta1.Service/ABCIQuery`
 węzła (`Chain::proven(store, key, height)`): odrzuca odpowiedź z inną wysokością albo innym
 kluczem niż pytany, a dowodu nie sprawdza; to robi `proof` korzeniem z nagłówka `height + 1`.

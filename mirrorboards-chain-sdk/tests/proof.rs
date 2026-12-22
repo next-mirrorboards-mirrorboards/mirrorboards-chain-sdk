@@ -453,3 +453,55 @@ fn hostile_proofs_never_panic_and_never_hide_an_entry() {
         let _ = verify(&own, &store_op, &between, forged.encode_to_vec());
     }
 }
+
+/// Wrogi dowód klucza w magazynie [`TREE`] z odpowiedzią Go: powodem odmowy albo pustym, gdy dowód
+/// przechodzi. Bez wartości sprawdza się brak klucza.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Verdict {
+    root: String,
+    store_op: String,
+    key: String,
+    data: String,
+    value: Option<String>,
+    reason: String,
+}
+
+/// Sprawdza przypadki z pliku, po jednym w wierszu, i zwraca ich liczbę: każdy ma w Rust tę samą
+/// odpowiedź co w Go, z tym samym powodem.
+fn follow_the_verdicts(path: &std::path::Path) -> usize {
+    let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut cases = 0;
+    for line in std::io::BufRead::lines(file) {
+        let line = line.unwrap();
+        let case: Verdict = serde_json::from_str(&line).unwrap();
+        let (root, key) = (unhex(&case.root), unhex(&case.key));
+        let ops = tree_ops(&key, unhex(&case.data), unhex(&case.store_op));
+        let result = match &case.value {
+            Some(value) => proof::verify_membership(&root, TREE, &ops, &key, &unhex(value)),
+            None => proof::verify_non_membership(&root, TREE, &ops, &key),
+        };
+        let reason = result.err().map_or("", |invalid| invalid.reason.as_str());
+        assert_eq!(reason, case.reason, "{line}");
+        cases += 1;
+    }
+    cases
+}
+
+/// Przypadki zapisuje `TestVerdicts` w Go.
+#[test]
+fn verdicts_are_the_verdicts_of_go() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../testdata/proof/verdicts.jsonl"
+    );
+    assert!(follow_the_verdicts(path.as_ref()) > 0);
+}
+
+/// Przypadki pisze w tym samym czasie `TestLongVerdicts` w Go, zwykle do potoku.
+#[test]
+#[ignore = "needs the cases of TestLongVerdicts in the file VERDICTS"]
+fn long_verdicts_are_the_verdicts_of_go() {
+    let path = std::env::var_os("VERDICTS").expect("VERDICTS names the file of the cases");
+    println!("{} cases", follow_the_verdicts(path.as_ref()));
+}
