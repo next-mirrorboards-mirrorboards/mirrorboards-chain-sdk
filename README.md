@@ -104,12 +104,14 @@ python3 -B testdata/gen/grant_request.py --check    # sprawdza, czy plik się zg
 
 Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).
 `CallSignature` niesie bajty `CallContent` i podpis: secp256k1, 64 bajty r || s z niskim s, nad
-SHA-256(`mirrorboards/identity/call/v2` || bajty treści). Treść to chain-id Mirrorboards, cel
-(pełna nazwa tożsamości usługi, np. `mania/echo`), typ usługi, wersja wpisu katalogu, którą
+SHA-256(`mirrorboards/identity/call/v3` || bajty treści). Treść to chain-id Mirrorboards, cel
+(pełna nazwa tożsamości usługi, np. `mania/echo`), najem komórki strażnika w jedynej formie
+`owner/dseq/gseq/oseq/provider` (z wiązania usługi, FW-316), typ usługi, wersja wpisu katalogu, którą
 obsługuje strażnik (FW-311), 16-bajtowa instancja uruchomienia strażnika (FW-321), ścieżka
 metody (`/<typ>/<metoda>`), SHA-256 bajtów delegacji z `Aura-Delegation`, SHA-256 ciała żądania
 HTTP, czas w milisekundach Unix i 16 losowych bajtów nonce. Chain-id i cel sprawiają, że podpis
-nie przechodzi do innej sieci ani do innej usługi, także tego samego typu; typ, wersja
+nie przechodzi do innej sieci ani do innej usługi, także tego samego typu; najem, że nie przechodzi
+do strażnika innej komórki, także u tego samego providera (FW-321); typ, wersja
 i instancja, że nie przechodzi do innego kodu usługi ani do innego uruchomienia strażnika, także
 po restarcie z pustą pamięcią nonce; skrót delegacji, że nie przechodzi z inną delegacją tego
 samego klucza (FW-115).

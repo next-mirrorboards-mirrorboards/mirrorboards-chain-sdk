@@ -13,7 +13,7 @@ where content are the bytes of CallContent as sent (FW-69); a verifier checks it
 delegated key before it decodes the content and refuses unknown fields in the envelope and in
 the content: a verifier that skips a field could miss a constraint added to the content later
 (K8 review). Then it compares the content with the request it sees: the chain, the target (the
-service behind the verifier), the service type, the guard (the catalog version it serves and its
+service behind the verifier), the lease of its cell (the bytes of its one form), the service type, the guard (the catalog version it serves and its
 instance, both of which the client read from the guard right before signing: FW-311, FW-321),
 the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks the length
 of the body hash and of the nonce and the time in milliseconds, which lies from PAST_MS before
@@ -35,13 +35,17 @@ import sys
 import secp256k1
 from delegation import field_bytes, field_varint, unknown_fields
 
-DOMAIN = b"mirrorboards/identity/call/v2"
+DOMAIN = b"mirrorboards/identity/call/v3"
 CHAIN_ID = "mirrorboards-test"
 PAST_MS = 60_000
 FUTURE_MS = 5_000
 NONCE_LENGTH = 16
 INSTANCE_LENGTH = 16
 TARGET = "mania/echo"
+# The lease of the cell of the guard in its one form owner/dseq/gseq/oseq/provider (AURA_CELL_LEASE).
+OWNER = "akash1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnwduagr"
+PROVIDER = "akash1lll0ml8mltul3alk7h608uh37rh7am0vzuaj0f"
+LEASE = f"{OWNER}/7/1/1/{PROVIDER}"
 SERVICE_TYPE = "xboards.echo.v1.Echo"
 CATALOG_VERSION = 3
 INSTANCE = bytes(range(0xA0, 0xA0 + INSTANCE_LENGTH))
@@ -60,6 +64,7 @@ OTHER_PRIVATE = bytes.fromhex("2e" * 32)
 def content(
     chain_id=CHAIN_ID,
     target=TARGET,
+    lease=LEASE,
     service_type=SERVICE_TYPE,
     catalog_version=CATALOG_VERSION,
     instance=INSTANCE,
@@ -76,14 +81,15 @@ def content(
     return (
         field_bytes(1, chain_id.encode())
         + field_bytes(2, target.encode())
-        + field_bytes(3, service_type.encode())
-        + field_varint(4, catalog_version)
-        + field_bytes(5, instance)
-        + field_bytes(6, method.encode())
-        + field_bytes(7, delegation_sha256)
-        + field_bytes(8, body_sha256)
-        + field_varint(9, at)
-        + field_bytes(10, nonce)
+        + field_bytes(3, lease.encode())
+        + field_bytes(4, service_type.encode())
+        + field_varint(5, catalog_version)
+        + field_bytes(6, instance)
+        + field_bytes(7, method.encode())
+        + field_bytes(8, delegation_sha256)
+        + field_bytes(9, body_sha256)
+        + field_varint(10, at)
+        + field_bytes(11, nonce)
         + extra
     )
 
@@ -167,12 +173,22 @@ def cases():
         ],
         # The field chain_id (1) with the wire type varint instead of length-delimited.
         refused("chain_id with the wrong wire type", signed(field_varint(1, 7) + content(chain_id="")), "decode"),
-        # The time (9) as length-delimited, as the Timestamp message of the first version was.
-        refused("the time as a message", signed(content(at=0) + field_bytes(9, field_varint(1, NOW // 1000))), "decode"),
+        # The time (10) as length-delimited, as the Timestamp message of the first version was.
+        refused("the time as a message", signed(content(at=0) + field_bytes(10, field_varint(1, NOW // 1000))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),
         refused("another service", signed(content(target="acme/echo")), "target"),
         refused("the namespace of the service", signed(content(target="mania")), "target"),
+        # The lease is compared as bytes with the one form the guard has: any other text of the
+        # same lease is another lease.
+        refused("no lease", signed(content(lease="")), "lease"),
+        refused("another lease of the same deployment", signed(content(lease=f"{OWNER}/7/1/2/{PROVIDER}")), "lease"),
+        refused("another deployment of the owner", signed(content(lease=f"{OWNER}/8/1/1/{PROVIDER}")), "lease"),
+        refused("the same lease at another provider", signed(content(lease=f"{OWNER}/7/1/1/akash19guh0vtv")), "lease"),
+        refused("the lease with a leading zero", signed(content(lease=f"{OWNER}/07/1/1/{PROVIDER}")), "lease"),
+        refused("the lease in capitals", signed(content(lease=LEASE.upper())), "lease"),
+        refused("the lease with a slash at the end", signed(content(lease=LEASE + "/")), "lease"),
+        refused("the deployment of the lease", signed(content(lease=f"{OWNER}/7")), "lease"),
         refused("no service type", signed(content(service_type="")), "service_type"),
         refused("another service type", signed(content(service_type="xboards.echo.v1.Other")), "service_type"),
         # The version and the instance of the guard: one error, which the guard names with what it
@@ -228,6 +244,7 @@ def vectors():
         "domain": DOMAIN.decode(),
         "chain_id": CHAIN_ID,
         "target": TARGET,
+        "lease": LEASE,
         "service_type": SERVICE_TYPE,
         "catalog_version": CATALOG_VERSION,
         "guard_instance": INSTANCE.hex(),

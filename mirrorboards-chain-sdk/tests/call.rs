@@ -11,6 +11,7 @@ struct Vectors {
     domain: String,
     chain_id: String,
     target: String,
+    lease: String,
     service_type: String,
     catalog_version: u64,
     guard_instance: String,
@@ -96,6 +97,7 @@ fn error_name(error: CallError) -> &'static str {
         CallError::Decode => "decode",
         CallError::ChainId => "chain_id",
         CallError::Target => "target",
+        CallError::Lease => "lease",
         CallError::ServiceType => "service_type",
         CallError::Guard => "guard",
         CallError::Method => "method",
@@ -125,6 +127,7 @@ fn calls_follow_the_vectors() {
     let request = Request {
         chain_id: &vectors.chain_id,
         target: &vectors.target,
+        lease: &vectors.lease,
         service_type: &vectors.service_type,
         guard: vectors.guard(),
         method: &vectors.method,
@@ -215,6 +218,7 @@ fn content_hashes_the_body_and_a_signed_call_verifies() {
     let request = Request {
         chain_id: &vectors.chain_id,
         target: "mania/echo",
+        lease: &vectors.lease,
         service_type: &vectors.service_type,
         guard: vectors.guard(),
         method: &vectors.method,
@@ -252,6 +256,20 @@ fn content_hashes_the_body_and_a_signed_call_verifies() {
     assert_eq!(
         call::screen(&signed, &restarted, now),
         Err(CallError::Guard)
+    );
+    // Ten sam podpis u strażnika innego najmu tej samej usługi: odmowa przed podpisem.
+    let moved = vectors.lease.replacen("/7/", "/8/", 1);
+    let elsewhere = Request {
+        lease: &moved,
+        ..request
+    };
+    assert_eq!(
+        call::screen(&signed, &elsewhere, now),
+        Err(CallError::Lease)
+    );
+    assert_eq!(
+        call::verify(&signed, &key, &elsewhere, now),
+        Err(CallError::Lease)
     );
 }
 

@@ -5,7 +5,7 @@
 //!
 //! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `CallContent` tak, jak
 //! przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Potem porównuje treść
-//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, typ usługi,
+//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, najem komórki, typ usługi,
 //! wersja wpisu katalogu i instancja strażnika, metoda, skrót delegacji), i sprawdza długość
 //! skrótu ciała, nonce i czas. Wersję i instancję dzwoniący bierze z widoku strażnika tuż przed
 //! podpisem (FW-311, FW-321): podpis przechodzi przez dokładnie jeden proces strażnika, chyba że
@@ -30,7 +30,7 @@ use crate::delegation::{SignError, parse_key};
 use crate::proto::mirrorboards::identity::v1::{CallContent, CallSignature};
 
 /// Domena podpisu wywołania.
-pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v2";
+pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v3";
 /// Najdalej przed zegarem strażnika może leżeć czas podpisu: 60 s.
 pub const PAST_MS: u64 = 60_000;
 /// Najdalej po zegarze strażnika może leżeć czas podpisu: 5 s.
@@ -63,6 +63,9 @@ pub struct Request<'a> {
     pub chain_id: &'a str,
     /// Pełna nazwa tożsamości usługi za strażnikiem, np. `mania/echo`.
     pub target: &'a str,
+    /// Najem komórki strażnika w jedynej formie `owner/dseq/gseq/oseq/provider`
+    /// (`AURA_CELL_LEASE`).
+    pub lease: &'a str,
     /// Typ usługi za strażnikiem, np. `xboards.echo.v1.Echo`.
     pub service_type: &'a str,
     /// Strażnik, który sprawdza wywołanie: wersja wpisu katalogu, którą obsługuje, i jego
@@ -138,6 +141,10 @@ pub enum CallError {
     /// Podpis jest dla innej usługi (`target`).
     #[error("the call is signed for another service")]
     Target,
+    /// Podpis jest dla innego najmu (`lease`): wywołanie podpisane dla strażnika innej komórki
+    /// (FW-321).
+    #[error("the call is signed for another lease")]
+    Lease,
     /// Podpis jest dla innego typu usługi (`service_type`).
     #[error("the call is signed for another service type")]
     ServiceType,
@@ -194,6 +201,7 @@ pub fn content(
     CallContent {
         chain_id: request.chain_id.to_owned(),
         target: request.target.to_owned(),
+        lease: request.lease.to_owned(),
         service_type: request.service_type.to_owned(),
         catalog_version: request.guard.catalog_version,
         guard_instance: request.guard.instance.to_vec(),
@@ -298,6 +306,10 @@ fn check_content(
 
     if content.target != request.target {
         return Err(CallError::Target);
+    }
+
+    if content.lease != request.lease {
+        return Err(CallError::Lease);
     }
 
     if content.service_type != request.service_type {
