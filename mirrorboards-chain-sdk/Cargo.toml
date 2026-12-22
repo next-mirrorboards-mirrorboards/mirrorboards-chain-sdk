@@ -30,6 +30,7 @@ thiserror = { workspace = true }
 rpc = ["dep:connectrpc", "dep:http-body"]
 
 [dev-dependencies]
+korea-build = { workspace = true }
 connectrpc = { workspace = true, features = ["client", "server"] }
 # Testy biorą crate z klientem węzła, także przy `cargo test -p mirrorboards-chain-sdk`.
 mirrorboards-chain-sdk = { workspace = true, features = ["rpc"] }

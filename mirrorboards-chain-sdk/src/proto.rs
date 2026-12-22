@@ -1,5 +1,6 @@
-//! Typy proto łańcucha Mirrorboards i Cosmos SDK wygenerowane z jednego grafu buf workspace'u
-//! (FW-225): z cechą `rpc` także traity usług i klienci connectrpc, bez niej same wiadomości.
+//! Typy proto łańcucha Mirrorboards i Cosmos SDK wygenerowane z gotowego zbioru opisów crate'a
+//! (`descriptors/`, FW-225): z cechą `rpc` także traity usług i klienci connectrpc, bez niej same
+//! wiadomości.
 
 #![allow(missing_debug_implementations)]
 
