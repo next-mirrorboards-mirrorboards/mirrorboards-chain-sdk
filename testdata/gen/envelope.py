@@ -118,6 +118,9 @@ def main():
     text = json.dumps(vectors(), indent=2, ensure_ascii=False) + "\n"
     if sys.argv[1:] == ["--check"]:
         sys.exit(0 if path.read_text() == text else 1)
+    if sys.argv[1:]:
+        print("usage: python3 -B testdata/gen/envelope.py [--check]", file=sys.stderr)
+        sys.exit(2)
     path.write_text(text)
 
 

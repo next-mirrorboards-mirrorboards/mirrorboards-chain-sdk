@@ -7,8 +7,8 @@
 //! Czytelnik ([`decode`]) sprawdza po kolei: rozmiar, liczbę elementów danych, kształt (mapa
 //! z kluczami bez znaku rosnąco), wersję, zestaw (najpierw rejestr, potem zestawy formatu), epokę,
 //! a na końcu, że bajty są dokładnie kodowaniem tego, co przeczytał. Nieznana wersja, nieznany
-//! zestaw i zestaw, którego format nie przyjmuje, to nazwane błędy, zanim czytelnik obejrzy resztę. Wektory są w `testdata/envelope/vectors.json` z niezależnego
-//! generatora.
+//! zestaw i zestaw, którego format nie przyjmuje, to nazwane błędy, zanim czytelnik obejrzy resztę.
+//! Wektory są w `testdata/envelope/vectors.json` z niezależnego generatora.
 //!
 //! Zestaw domyślny i zestawy dozwolone będą parametrami łańcucha (FW-209); do tego kroku każdy
 //! czytelnik zna tylko stały rejestr [`Suite`].
