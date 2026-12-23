@@ -18,32 +18,35 @@ message CallContent {
   // do innej usługi, także tego samego typu w tej samej instalacji.
   string target = 2;
   // Najem, na którym usługa ma działać, w jedynej formie `owner/dseq/gseq/oseq/provider`: z wiązania
-  // usługi z najmem, które dzwoniący sprawdził dowodem (FW-316). Strażnik porównuje go ze swoim
+  // usługi, które dzwoniący sprawdził dowodem (FW-316). Strażnik porównuje go ze swoim
   // `AURA_CELL_LEASE`, więc podpis nie przechodzi do strażnika innego najmu, także u tego samego
-  // providera (FW-321).
+  // providera (FW-321). Pusty, gdy usługa działa w miejscu poza najmem.
   string lease = 3;
+  // Miejsce wspólnej usługi u providera, w jedynej formie `provider/nazwa`, też z wiązania: jej
+  // strażnik porównuje je ze swoim. Wypełnione jest dokładnie jedno z `lease` i `place`.
+  string place = 4;
   // Typ usługi, pełna nazwa usługi produktu z katalogu aury, np. `xboards.echo.v1.Echo` (FW-76).
-  string service_type = 4;
+  string service_type = 5;
   // Wersja wpisu typu w katalogu aury, z którego dzwoniący wziął opis akcji (FW-311): ta, którą
   // strażnik podał w widoku przed podpisem. Większa od zera.
-  uint64 catalog_version = 5;
+  uint64 catalog_version = 6;
   // Instancja strażnika, którą strażnik podał w widoku przed podpisem: 16 bajtów, losowanych
   // przy każdym wejściu w obsługę (FW-321). Podpis przechodzi przez dokładnie jeden proces
   // strażnika, chyba że ktoś sklonuje sam proces (np. z migawki maszyny bez TEE), bo klon dzieli
   // instancję.
-  bytes guard_instance = 6;
+  bytes guard_instance = 7;
   // Ścieżka metody, np. `/xboards.echo.v1.Echo/Say`.
-  string method = 7;
+  string method = 8;
   // SHA-256 bajtów delegacji wysłanej w nagłówku `Aura-Delegation`: 32 bajty. Podpis nie
   // przechodzi z inną delegacją tego samego klucza, np. innej tożsamości (FW-115).
-  bytes delegation_sha256 = 8;
+  bytes delegation_sha256 = 9;
   // SHA-256 ciała żądania HTTP tak, jak idzie przez sieć: 32 bajty.
-  bytes body_sha256 = 9;
+  bytes body_sha256 = 10;
   // Czas podpisu w milisekundach od epoki Unix; strażnik przyjmuje go od 60 s przed swoim
   // zegarem do 5 s po nim.
-  uint64 time_ms = 10;
+  uint64 time_ms = 11;
   // Losowe bajty, które strażnik pamięta do końca okna: 16 bajtów.
-  bytes nonce = 11;
+  bytes nonce = 12;
 }
 
 // Podpisane wywołanie. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
@@ -52,6 +55,6 @@ message CallSignature {
   // Zakodowane CallContent.
   bytes content = 1;
   // Podpis kluczem z delegacji: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
-  // z niskim s; domena to `mirrorboards/identity/call/v3`.
+  // z niskim s; domena to `mirrorboards/identity/call/v4`.
   bytes signature = 2;
 }

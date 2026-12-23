@@ -2,12 +2,12 @@
 
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
+use mirrorboards_chain_sdk::at::At;
 use mirrorboards_chain_sdk::delegation::{
-    self, AuthorizedDelegation, DelegationError, Issuer, Revocation,
+    self, ClientDelegation, DelegationError, Issuer, Revocation, ServiceDelegation,
+    UnrevokedDelegation, VerifiedDelegation,
 };
-use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
-    DelegationContent, DelegationKind,
-};
+use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::DelegationContent;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -54,7 +54,18 @@ struct Case {
     now: Time,
     revoked: bool,
     delegation: String,
+    /// Dla delegacji usługi: aura wołającego i miejsce z wiązania usługi w niej.
+    bound: Option<Bound>,
     result: Outcome,
+}
+
+/// Bez najmu i bez miejsca: nie ma dobrego wiązania.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bound {
+    installation: String,
+    lease: String,
+    place: String,
 }
 
 #[derive(Deserialize)]
@@ -67,11 +78,15 @@ struct Time {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, untagged)]
 enum Outcome {
-    Accepted {
-        kind: String,
+    Client {
         key: String,
         not_before: Time,
         not_after: Time,
+    },
+    Service {
+        key: String,
+        lease: String,
+        place: String,
     },
     Refused {
         error: String,
@@ -106,18 +121,38 @@ fn error_name(error: DelegationError) -> &'static str {
         DelegationError::Identity => "identity",
         DelegationError::Kind => "kind",
         DelegationError::Key => "key",
+        DelegationError::Scope => "scope",
         DelegationError::Window => "window",
         DelegationError::Lifetime => "lifetime",
         DelegationError::NotYetValid => "not_yet_valid",
         DelegationError::Expired => "expired",
         DelegationError::Revoked => "revoked",
+        DelegationError::Installation => "installation",
+        DelegationError::Unbound => "unbound",
     }
 }
 
-fn kind_name(kind: DelegationKind) -> &'static str {
-    match kind {
-        DelegationKind::DELEGATION_KIND_UNSPECIFIED => "DELEGATION_KIND_UNSPECIFIED",
-        DelegationKind::DELEGATION_KIND_CLIENT => "DELEGATION_KIND_CLIENT",
+/// Delegacja, która autoryzuje klucz, po wszystkich etapach swojego rodzaju.
+#[derive(Debug)]
+enum Authorized {
+    Client(ClientDelegation),
+    Service(ServiceDelegation),
+}
+
+fn authorize(
+    verified: VerifiedDelegation,
+    revocation: Revocation,
+    now: &Timestamp,
+    bound: Option<&Bound>,
+) -> Result<Authorized, DelegationError> {
+    match verified.unrevoked(revocation, now)? {
+        UnrevokedDelegation::Client(client) => Ok(Authorized::Client(client)),
+        UnrevokedDelegation::Service(service) => {
+            let bound = bound.expect("przypadek usługi mówi, co wskazuje jej wiązanie");
+            service
+                .bound(&bound.installation, At::of(&bound.lease, &bound.place))
+                .map(Authorized::Service)
+        }
     }
 }
 
@@ -143,30 +178,32 @@ fn delegations_follow_the_vectors() {
         } else {
             Revocation::NotRevoked
         };
-        let got = delegation::verify(&bytes, &issuer, &timestamp(&case.now)).and_then(|verified| {
+        let now = timestamp(&case.now);
+        let got = delegation::verify(&bytes, &issuer, &now).and_then(|verified| {
             assert_eq!(verified.key().len(), 33, "{}", case.name);
-            verified.unrevoked(revocation, &timestamp(&case.now))
+            authorize(verified, revocation, &now, case.bound.as_ref())
         });
         match &case.result {
-            Outcome::Accepted {
-                kind,
+            Outcome::Client {
                 key,
                 not_before,
                 not_after,
             } => {
-                let authorized: AuthorizedDelegation =
-                    got.unwrap_or_else(|error| panic!("{}: refused with {error}", case.name));
-                assert_eq!(kind_name(authorized.kind()), kind, "{}", case.name);
-                assert_eq!(hex::encode(authorized.key()), *key, "{}", case.name);
+                let Ok(Authorized::Client(client)) = got else {
+                    panic!("{}: {got:?}, want a client", case.name);
+                };
+                assert_eq!(hex::encode(client.key()), *key, "{}", case.name);
+                assert_eq!(*client.not_before(), timestamp(not_before), "{}", case.name);
+                assert_eq!(*client.not_after(), timestamp(not_after), "{}", case.name);
+            }
+            Outcome::Service { key, lease, place } => {
+                let Ok(Authorized::Service(service)) = got else {
+                    panic!("{}: {got:?}, want a service", case.name);
+                };
+                assert_eq!(hex::encode(service.key()), *key, "{}", case.name);
                 assert_eq!(
-                    *authorized.not_before(),
-                    timestamp(not_before),
-                    "{}",
-                    case.name
-                );
-                assert_eq!(
-                    *authorized.not_after(),
-                    timestamp(not_after),
+                    service.at().fields(),
+                    (lease.as_str(), place.as_str()),
                     "{}",
                     case.name
                 );

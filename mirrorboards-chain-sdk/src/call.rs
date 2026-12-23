@@ -5,7 +5,7 @@
 //!
 //! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `CallContent` tak, jak
 //! przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Potem porównuje treść
-//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, najem komórki, typ usługi,
+//! z żądaniem, które widzi strażnik (łańcuch, cel, czyli usługa za strażnikiem, jej najem albo miejsce, typ usługi,
 //! wersja wpisu katalogu i instancja strażnika, metoda, skrót delegacji), i sprawdza długość
 //! skrótu ciała, nonce i czas. Wersję i instancję dzwoniący bierze z widoku strażnika tuż przed
 //! podpisem (FW-311, FW-321): podpis przechodzi przez dokładnie jeden proces strażnika, chyba że
@@ -26,11 +26,12 @@ use k256::ecdsa::signature::{Signer, Verifier};
 use k256::ecdsa::{Signature, SigningKey};
 use sha2::{Digest, Sha256};
 
+use crate::at::At;
 use crate::delegation::{SignError, parse_key};
 use crate::proto::mirrorboards::identity::v1::{CallContent, CallSignature};
 
 /// Domena podpisu wywołania.
-pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v3";
+pub const DOMAIN: &[u8] = b"mirrorboards/identity/call/v4";
 /// Najdalej przed zegarem strażnika może leżeć czas podpisu: 60 s.
 pub const PAST_MS: u64 = 60_000;
 /// Najdalej po zegarze strażnika może leżeć czas podpisu: 5 s.
@@ -63,9 +64,9 @@ pub struct Request<'a> {
     pub chain_id: &'a str,
     /// Pełna nazwa tożsamości usługi za strażnikiem, np. `mania/echo`.
     pub target: &'a str,
-    /// Najem komórki strażnika w jedynej formie `owner/dseq/gseq/oseq/provider`
-    /// (`AURA_CELL_LEASE`).
-    pub lease: &'a str,
+    /// Gdzie działa usługa za strażnikiem: najem jego komórki (`AURA_CELL_LEASE`) albo miejsce
+    /// wspólnej usługi.
+    pub at: At<'a>,
     /// Typ usługi za strażnikiem, np. `xboards.echo.v1.Echo`.
     pub service_type: &'a str,
     /// Strażnik, który sprawdza wywołanie: wersja wpisu katalogu, którą obsługuje, i jego
@@ -145,6 +146,10 @@ pub enum CallError {
     /// (FW-321).
     #[error("the call is signed for another lease")]
     Lease,
+    /// Podpis jest dla innego miejsca (`place`): wywołanie podpisane dla najmu albo dla innej
+    /// wspólnej usługi.
+    #[error("the call is signed for another place")]
+    Place,
     /// Podpis jest dla innego typu usługi (`service_type`).
     #[error("the call is signed for another service type")]
     ServiceType,
@@ -198,10 +203,12 @@ pub fn content(
     time_ms: u64,
     nonce: &[u8; NONCE_LENGTH],
 ) -> CallContent {
+    let (lease, place) = request.at.fields();
     CallContent {
         chain_id: request.chain_id.to_owned(),
         target: request.target.to_owned(),
-        lease: request.lease.to_owned(),
+        lease: lease.to_owned(),
+        place: place.to_owned(),
         service_type: request.service_type.to_owned(),
         catalog_version: request.guard.catalog_version,
         guard_instance: request.guard.instance.to_vec(),
@@ -308,9 +315,13 @@ fn check_content(
         return Err(CallError::Target);
     }
 
-    // Strażnik bez najmu nie przyjmuje żadnego wywołania, także podpisanego dla pustego najmu.
-    if request.lease.is_empty() || content.lease != request.lease {
-        return Err(CallError::Lease);
+    // Treść bez miejsca albo z oboma polami naraz nie jest dla żadnego strażnika, także dla takiego,
+    // który sam nie zna swojego miejsca (`At` z pustym napisem).
+    if At::of(&content.lease, &content.place) != Some(request.at) {
+        return Err(match request.at {
+            At::Lease(_) => CallError::Lease,
+            At::Place(_) => CallError::Place,
+        });
     }
 
     if content.service_type != request.service_type {

@@ -10,8 +10,14 @@ The signature covers SHA-256(domain || content), where content are the bytes of
 DelegationContent as sent (FW-69); a verifier checks it before it decodes the content and
 refuses unknown fields in the envelope. The content is strict too: an unknown field in it or in
 its times is an error, because a verifier that skips a field could miss a constraint added to
-the content later (K8 review). The revocation of the delegated key comes last, in a
+the content later (K8 review). The revocation of the delegated key comes next, in a
 second stage with the state from the chain; a case says whether the chain has revoked it.
+
+A delegation of a device (CLIENT) has a validity window. A delegation of a running service
+(SERVICE) has none: it names an aura (installation) and one place, a lease or a place of a shared
+service, and holds while the binding of the service in that aura points there. The third stage,
+only for SERVICE, compares it with the aura of the verifier and with the place of the binding; a
+case for a service has "bound", what the verifier read from the chain (null: no good binding).
 """
 
 import json
@@ -20,12 +26,16 @@ import sys
 
 import secp256k1
 
-DOMAIN = b"mirrorboards/identity/delegation/v1"
+DOMAIN = b"mirrorboards/identity/delegation/v2"
 CHAIN_ID = "mirrorboards-test"
 DAY = 24 * 3600
 CLIENT_MAX_LIFETIME = 30 * DAY
-KIND_UNSPECIFIED, KIND_CLIENT = 0, 1
-KINDS = {KIND_UNSPECIFIED: "DELEGATION_KIND_UNSPECIFIED", KIND_CLIENT: "DELEGATION_KIND_CLIENT"}
+KIND_UNSPECIFIED, KIND_CLIENT, KIND_SERVICE = 0, 1, 2
+INSTALLATION = "aura-test"
+OWNER = "akash1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnwduagr"
+PROVIDER = "akash1lll0ml8mltul3alk7h608uh37rh7am0vzuaj0f"
+LEASE = f"{OWNER}/7/1/1/{PROVIDER}"
+PLACE = f"{PROVIDER}/xs3"
 
 # Test keys only: no network knows them.
 IDENTITY_PRIVATE = bytes.fromhex("1f" * 32)
@@ -98,6 +108,9 @@ def content(
     key=None,
     not_before=(NOW - DAY, 0),
     not_after=(NOW + DAY, 0),
+    installation="",
+    lease="",
+    place="",
     extra=b"",
     not_before_extra=b"",
     not_after_extra=b"",
@@ -111,7 +124,22 @@ def content(
         + field_bytes(4, key)
         + field_message(5, None if not_before is None else timestamp(*not_before) + not_before_extra)
         + field_message(6, None if not_after is None else timestamp(*not_after) + not_after_extra)
+        + field_bytes(7, installation.encode())
+        + field_bytes(8, lease.encode())
+        + field_bytes(9, place.encode())
         + extra
+    )
+
+
+def service(installation=INSTALLATION, lease=LEASE, not_before=None, not_after=None, **kwargs):
+    """The bytes of the content of a SERVICE delegation, by default for a lease."""
+    return content(
+        kind=KIND_SERVICE,
+        installation=installation,
+        lease=lease,
+        not_before=not_before,
+        not_after=not_after,
+        **kwargs,
     )
 
 
@@ -133,8 +161,8 @@ def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0)):
         "now": time(*now),
         "revoked": False,
         "delegation": delegation(content_bytes, sign(content_bytes)).hex(),
+        "bound": None,
         "result": {
-            "kind": KINDS[KIND_CLIENT],
             "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
             "not_before": time(*not_before),
             "not_after": time(*not_after),
@@ -142,12 +170,34 @@ def accepted(name, content_bytes, not_before, not_after, now=(NOW, 0)):
     }
 
 
-def refused(name, delegation_bytes, error, now=(NOW, 0), revoked=False):
+def at(installation=INSTALLATION, lease="", place=""):
+    """The aura of the verifier and the place of the binding of the service there; without a lease
+    and a place there is no good binding."""
+    return {"installation": installation, "lease": lease, "place": place}
+
+
+def accepted_service(name, content_bytes, bound, now=(NOW, 0)):
+    return {
+        "name": name,
+        "now": time(*now),
+        "revoked": False,
+        "delegation": delegation(content_bytes, sign(content_bytes)).hex(),
+        "bound": bound,
+        "result": {
+            "key": secp256k1.public_key(DEVICE_PRIVATE).hex(),
+            "lease": bound["lease"],
+            "place": bound["place"],
+        },
+    }
+
+
+def refused(name, delegation_bytes, error, now=(NOW, 0), revoked=False, bound=None):
     return {
         "name": name,
         "now": time(*now),
         "revoked": revoked,
         "delegation": delegation_bytes.hex(),
+        "bound": bound,
         "result": {"error": error},
     }
 
@@ -175,7 +225,7 @@ def cases():
         ),
 
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature"),
-        refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature"),
+        refused("signature over another domain", signed(good, domain=b"mirrorboards/identity/delegation/v1"), "signature"),
         refused("signature without the domain", signed(good, domain=b""), "signature"),
         refused("high s", delegation(good, secp256k1.high_s(good_signature)), "signature"),
         refused("signature of 63 bytes", delegation(good, good_signature[:63]), "signature"),
@@ -221,9 +271,55 @@ def cases():
         refused("before not_before", signed(good), "not_yet_valid", now=(NOW - DAY - 1, 999_999_999)),
         refused("at not_after", signed(good), "expired", now=(NOW + DAY, 0)),
         refused("revoked", signed(good), "revoked", revoked=True),
-        # Odwołanie sprawdza się na końcu.
+        # Odwołanie sprawdza się po treści i czasie.
         refused("revoked and expired", signed(good), "expired", now=(NOW + DAY, 0), revoked=True),
         refused("revoked and signed by another key", signed(good, private=OTHER_PRIVATE), "signature", revoked=True),
+
+        # Pola drugiego rodzaju przy CLIENT.
+        refused("a client with an installation", signed(content(installation=INSTALLATION)), "scope"),
+        refused("a client with a lease", signed(content(lease=LEASE)), "scope"),
+        refused("a client with a place", signed(content(place=PLACE)), "scope"),
+        refused("a client that is a service without a window", signed(content(installation=INSTALLATION, lease=LEASE, not_before=None, not_after=None)), "scope"),
+        *service_cases(),
+    ]
+
+
+def service_cases():
+    leased = service()
+    placed = service(lease="", place=PLACE)
+    here = at(lease=LEASE)
+    return [
+        accepted_service("a service at its lease", leased, here),
+        accepted_service("a service at its place", placed, at(place=PLACE)),
+        # Bez terminu: czas niczego nie zmienia.
+        accepted_service("a service years later", leased, here, now=(NOW + 3650 * DAY, 0)),
+        accepted_service("a service at the epoch", leased, here, now=(0, 0)),
+
+        refused("a service signed by another key", signed(leased, private=OTHER_PRIVATE), "signature", bound=here),
+        refused("a service in another chain", signed(service(chain_id="mirrorboards-other")), "chain_id", bound=here),
+        refused("a service of another identity", signed(service(identity=IDENTITY + 1)), "identity", bound=here),
+        refused("a service with a key of 32 bytes", signed(service(key=secp256k1.public_key(DEVICE_PRIVATE)[:32])), "key", bound=here),
+        refused("a service without an installation", signed(service(installation="")), "scope", bound=here),
+        refused("a service without a lease and a place", signed(service(lease="")), "scope", bound=here),
+        refused("a service with a lease and a place", signed(service(place=PLACE)), "scope", bound=here),
+        refused("a service with a window", signed(service(not_before=(NOW - DAY, 0), not_after=(NOW + DAY, 0))), "scope", bound=here),
+        refused("a service with a beginning", signed(service(not_before=(NOW - DAY, 0))), "scope", bound=here),
+        refused("a service with an end", signed(service(not_after=(NOW + DAY, 0))), "scope", bound=here),
+        # Pusty czas to też czas: pole jest w treści.
+        refused("a service with an empty beginning", signed(service(not_before=(0, 0))), "scope", bound=here),
+        refused("a revoked service", signed(leased), "revoked", revoked=True, bound=here),
+        refused("a revoked service that is not bound", signed(leased), "revoked", revoked=True, bound=at()),
+
+        refused("a service of another aura", signed(leased), "installation", bound=at(installation="aura-other", lease=LEASE)),
+        refused("a service of another aura that is not bound", signed(leased), "installation", bound=at(installation="aura-other")),
+        refused("a service that is not bound", signed(leased), "unbound", bound=at()),
+        refused("a service bound to another lease", signed(leased), "unbound", bound=at(lease=f"{OWNER}/8/1/1/{PROVIDER}")),
+        refused("a service bound to its lease with a leading zero", signed(leased), "unbound", bound=at(lease=f"{OWNER}/07/1/1/{PROVIDER}")),
+        refused("a service of a lease bound to a place", signed(leased), "unbound", bound=at(place=PLACE)),
+        refused("a service of a place bound to a lease", signed(placed), "unbound", bound=here),
+        refused("a service bound to another place", signed(placed), "unbound", bound=at(place=f"{PROVIDER}/xsql")),
+        # Ten sam napis w drugim polu to inne miejsce.
+        refused("a place with the text of the lease", signed(service(lease="", place=LEASE)), "unbound", bound=here),
     ]
 
 

@@ -1,10 +1,17 @@
 //! Delegacje (FW-88, FW-186, K3-5): tożsamość pozwala innemu kluczowi podpisywać w jej imieniu.
 //! To jedyna implementacja sprawdzania delegacji; Go jej nie ma.
 //!
+//! Delegacja urządzenia (`CLIENT`) ma okres ważności. Delegacja działającej usługi (`SERVICE`) nie
+//! ma go: obowiązuje, dopóki wiązanie usługi w aurze wskazuje miejsce z delegacji. Dlatego po
+//! sprawdzeniu odwołania ([`VerifiedDelegation::unrevoked`]) nie autoryzuje jeszcze niczego:
+//! [`ServiceDelegation`] daje dopiero [`UnboundService::bound`], z miejscem, które wołający
+//! przeczytał z łańcucha z dowodem.
+//!
 //! Podpis obejmuje SHA-256(domena || content), gdzie content to bajty `DelegationContent` tak,
 //! jak przyszły (FW-69): weryfikacja sprawdza podpis, zanim zdekoduje treść. Wektory:
 //! `testdata/delegation/vectors.json` z niezależnego generatora `testdata/gen/delegation.py`.
 
+use crate::at::At;
 use crate::proto::mirrorboards::identity::v1::{Delegation, DelegationContent, DelegationKind};
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
@@ -12,7 +19,7 @@ use k256::ecdsa::signature::{Signer, Verifier};
 use k256::ecdsa::{Signature, SigningKey, VerifyingKey};
 
 /// Domena podpisu delegacji.
-pub const DOMAIN: &[u8] = b"mirrorboards/identity/delegation/v1";
+pub const DOMAIN: &[u8] = b"mirrorboards/identity/delegation/v2";
 /// Najdłuższa delegacja klucza urządzenia (FW-88): 30 dni.
 pub const CLIENT_MAX_LIFETIME_SECONDS: i64 = 30 * 24 * 3600;
 
@@ -29,29 +36,32 @@ pub struct Issuer<'a> {
 }
 
 /// Delegacja po pierwszym etapie: podpis, treść i czas są sprawdzone, odwołanie jeszcze nie.
-/// Do autoryzacji służy dopiero [`AuthorizedDelegation`] z [`VerifiedDelegation::unrevoked`].
-/// Nie da się jej skopiować: jeden wynik pierwszego etapu daje najwyżej jedną autoryzację.
+/// Klucz autoryzuje dopiero wynik [`VerifiedDelegation::unrevoked`], a klucz usługi dopiero
+/// [`UnboundService::bound`]. Nie da się jej skopiować: jeden wynik pierwszego etapu daje najwyżej
+/// jedną autoryzację.
 #[derive(Debug, PartialEq)]
 pub struct VerifiedDelegation {
-    delegation: AuthorizedDelegation,
+    delegation: UnrevokedDelegation,
 }
 
 impl VerifiedDelegation {
     /// Klucz, który dostał delegację: o jego odwołanie trzeba zapytać łańcuch (zapytanie
     /// `Revocation` o tożsamość wystawcy i ten klucz).
     pub fn key(&self) -> &[u8] {
-        &self.delegation.key
+        self.delegation.key()
     }
 
     /// Drugi etap: stan odwołania klucza z łańcucha i czas `now`, w którym klucz ma działać.
     /// Między etapami mija czas (zapytanie o odwołanie), więc okres ważności jest sprawdzany
-    /// jeszcze raz, przed odwołaniem.
+    /// jeszcze raz, przed odwołaniem. Delegacja usługi okresu nie ma.
     pub fn unrevoked(
         self,
         revocation: Revocation,
         now: &Timestamp,
-    ) -> Result<AuthorizedDelegation, DelegationError> {
-        current(&self.delegation.not_before, &self.delegation.not_after, now)?;
+    ) -> Result<UnrevokedDelegation, DelegationError> {
+        if let UnrevokedDelegation::Client(client) = &self.delegation {
+            current(&client.not_before, &client.not_after, now)?;
+        }
 
         match revocation {
             Revocation::NotRevoked => Ok(self.delegation),
@@ -69,21 +79,34 @@ pub enum Revocation {
     Revoked,
 }
 
-/// Delegacja sprawdzona w całości, z odwołaniem; tylko ona autoryzuje klucz.
+/// Delegacja sprawdzona razem z odwołaniem, według rodzaju.
+#[derive(Debug, PartialEq)]
+pub enum UnrevokedDelegation {
+    /// Klucz urządzenia: autoryzuje.
+    Client(ClientDelegation),
+    /// Klucz działającej usługi: nie autoryzuje, dopóki łańcuch nie powie, gdzie usługa działa.
+    Service(UnboundService),
+}
+
+impl UnrevokedDelegation {
+    /// Klucz, który dostał delegację.
+    pub fn key(&self) -> &[u8] {
+        match self {
+            Self::Client(client) => &client.key,
+            Self::Service(service) => &service.key,
+        }
+    }
+}
+
+/// Delegacja klucza urządzenia (`CLIENT`), sprawdzona w całości: autoryzuje klucz.
 #[derive(Debug, Clone, PartialEq)]
-pub struct AuthorizedDelegation {
-    kind: DelegationKind,
+pub struct ClientDelegation {
     key: Vec<u8>,
     not_before: Timestamp,
     not_after: Timestamp,
 }
 
-impl AuthorizedDelegation {
-    /// Rodzaj delegacji.
-    pub fn kind(&self) -> DelegationKind {
-        self.kind
-    }
-
+impl ClientDelegation {
     /// Klucz, który dostał delegację.
     pub fn key(&self) -> &[u8] {
         &self.key
@@ -97,6 +120,71 @@ impl AuthorizedDelegation {
     /// Koniec ważności.
     pub fn not_after(&self) -> &Timestamp {
         &self.not_after
+    }
+}
+
+/// Delegacja klucza usługi (`SERVICE`) z miejscem, w którym usługa ma działać, bez dowodu, że tam
+/// działa. Nie da się jej skopiować.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UnboundService {
+    key: Vec<u8>,
+    installation: String,
+    lease: String,
+    place: String,
+}
+
+impl UnboundService {
+    /// Chain-id aury z delegacji.
+    pub fn installation(&self) -> &str {
+        &self.installation
+    }
+
+    /// Miejsce z delegacji.
+    pub fn at(&self) -> At<'_> {
+        if self.lease.is_empty() {
+            At::Place(&self.place)
+        } else {
+            At::Lease(&self.lease)
+        }
+    }
+
+    /// Trzeci etap: `installation` to aura wołającego, a `at` miejsce, które wskazuje tam wiązanie
+    /// usługi, sprawdzone dowodem i bieżącym kluczem jej tożsamości (`None`, gdy wiązania nie ma,
+    /// jest odwołane albo z innego klucza). Czy najem z wiązania trwa i ma środki, sprawdza jeszcze
+    /// wołający.
+    ///
+    /// # Errors
+    ///
+    /// [`DelegationError::Installation`] dla delegacji z innej aury i [`DelegationError::Unbound`],
+    /// gdy usługa działa gdzie indziej albo nigdzie.
+    pub fn bound(
+        self,
+        installation: &str,
+        at: Option<At<'_>>,
+    ) -> Result<ServiceDelegation, DelegationError> {
+        if self.installation != installation {
+            return Err(DelegationError::Installation);
+        }
+        if at != Some(self.at()) {
+            return Err(DelegationError::Unbound);
+        }
+        Ok(ServiceDelegation(self))
+    }
+}
+
+/// Delegacja klucza usługi (`SERVICE`), która działa tam, gdzie mówi delegacja: autoryzuje klucz.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ServiceDelegation(UnboundService);
+
+impl ServiceDelegation {
+    /// Klucz, który dostał delegację.
+    pub fn key(&self) -> &[u8] {
+        &self.0.key
+    }
+
+    /// Miejsce, w którym działa usługa.
+    pub fn at(&self) -> At<'_> {
+        self.0.at()
     }
 }
 
@@ -121,6 +209,10 @@ pub enum DelegationError {
     /// Klucz delegacji nie jest skompresowanym kluczem secp256k1 (`key`).
     #[error("the delegated key is not a compressed secp256k1 key")]
     Key,
+    /// Pola nie pasują do rodzaju (`scope`): `CLIENT` ma okres ważności i nie ma instalacji ani
+    /// miejsca, a `SERVICE` ma instalację i dokładnie jedno miejsce, bez okresu.
+    #[error("the delegation has fields of another kind, or not all of its own")]
+    Scope,
     /// Okres ważności jest niepełny albo pusty (`window`).
     #[error("the validity window is missing or empty")]
     Window,
@@ -136,6 +228,12 @@ pub enum DelegationError {
     /// Tożsamość odwołała delegację tego klucza (`revoked`).
     #[error("the identity has revoked the delegation of this key")]
     Revoked,
+    /// Delegacja usługi należy do innej aury (`installation`).
+    #[error("the delegation is for a service in another aura")]
+    Installation,
+    /// Usługa nie działa tam, gdzie mówi delegacja (`unbound`).
+    #[error("the service does not run where the delegation says")]
+    Unbound,
 }
 
 /// Błąd podpisu delegacji i prośby o grant ([`crate::grant_request`]): klucz prywatny nie jest
@@ -171,8 +269,9 @@ pub fn verify(
         return Err(DelegationError::Identity);
     }
 
-    let kind = match content.kind.as_known() {
-        Some(DelegationKind::DELEGATION_KIND_CLIENT) => DelegationKind::DELEGATION_KIND_CLIENT,
+    let service = match content.kind.as_known() {
+        Some(DelegationKind::DELEGATION_KIND_CLIENT) => false,
+        Some(DelegationKind::DELEGATION_KIND_SERVICE) => true,
         Some(DelegationKind::DELEGATION_KIND_UNSPECIFIED) | None => {
             return Err(DelegationError::Kind);
         }
@@ -180,6 +279,23 @@ pub fn verify(
 
     if !is_key(&content.key) {
         return Err(DelegationError::Key);
+    }
+
+    let delegation = if service {
+        UnrevokedDelegation::Service(service_content(content)?)
+    } else {
+        UnrevokedDelegation::Client(client_content(content, now)?)
+    };
+    Ok(VerifiedDelegation { delegation })
+}
+
+/// Treść `CLIENT` z dobrym okresem ważności w chwili `now`.
+fn client_content(
+    content: DelegationContent,
+    now: &Timestamp,
+) -> Result<ClientDelegation, DelegationError> {
+    if !content.installation.is_empty() || !content.lease.is_empty() || !content.place.is_empty() {
+        return Err(DelegationError::Scope);
     }
 
     let (Some(not_before), Some(not_after)) = (
@@ -199,13 +315,28 @@ pub fn verify(
 
     current(not_before, not_after, now)?;
 
-    Ok(VerifiedDelegation {
-        delegation: AuthorizedDelegation {
-            kind,
-            key: content.key.clone(),
-            not_before: not_before.clone(),
-            not_after: not_after.clone(),
-        },
+    Ok(ClientDelegation {
+        not_before: not_before.clone(),
+        not_after: not_after.clone(),
+        key: content.key,
+    })
+}
+
+/// Treść `SERVICE`: instalacja, dokładnie jedno miejsce i żadnego okresu.
+fn service_content(content: DelegationContent) -> Result<UnboundService, DelegationError> {
+    if content.not_before.as_option().is_some()
+        || content.not_after.as_option().is_some()
+        || content.installation.is_empty()
+        || At::of(&content.lease, &content.place).is_none()
+    {
+        return Err(DelegationError::Scope);
+    }
+
+    Ok(UnboundService {
+        key: content.key,
+        installation: content.installation,
+        lease: content.lease,
+        place: content.place,
     })
 }
 

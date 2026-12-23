@@ -32,8 +32,8 @@ d69386568e35c2c20cf367307489f9e50a2710a71552c531a20aee8d9371ba62 github.com/akas
 b76a9b1a0ec9af306d73578ea64f75089815f2eec149f8b70dbd6db1d9a2a738 github.com/akash-network/cosmos-sdk@v0.53.9-akash.0/proto cosmos/tx/signing/v1beta1/signing.proto
 d516dc38295e984642e44703e94cac6d06e6cea55ed87566cefaceb7f3c0e895 github.com/akash-network/cosmos-sdk@v0.53.9-akash.0/proto cosmos/tx/v1beta1/tx.proto
 c589dc0ce0acf6470745f299be71ceba7191a36cab1acaf7dc7324397ff322d0 github.com/akash-network/cosmos-sdk@v0.53.9-akash.0/proto cosmos/tx/v1beta1/service.proto
-1d2122c4328a2df9cd5749be94fa41b0470ee8401fea87b560393fa2e5c65427 core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/call.proto
-66b9f09c417e6b1b8f44f391dba9652a8aa0e50bc678f6f699de5b3906e918fa core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/delegation.proto
+84d8411d406c537a3abb1b32877cd3fc8a7164d6c74b1afc5468a242f5b1b471 core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/call.proto
+3871cb14db3eae69bdcdda6f8551f753138f343032f34fe084512b6f4fc111a8 core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/delegation.proto
 199fa92acbf2835a087c7ce045d215afa63283445fe1ed95234796734f241d86 core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/grant_request.proto
 4d50516334a533e344fc39040b90746d621b763c9420fb9cef2129bf0f444cd4 core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/identity.proto
 338ee1b2285e9479da18662d2f37671c6276e2c5f787f925ae33c4ca5aa43a4e core/mirrorboards/mirrorboards-chain/mirrorboards-chain-sdk/proto mirrorboards/identity/v1/query.proto

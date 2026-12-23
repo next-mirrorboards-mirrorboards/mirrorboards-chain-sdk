@@ -13,7 +13,9 @@ where content are the bytes of CallContent as sent (FW-69); a verifier checks it
 delegated key before it decodes the content and refuses unknown fields in the envelope and in
 the content: a verifier that skips a field could miss a constraint added to the content later
 (K8 review). Then it compares the content with the request it sees: the chain, the target (the
-service behind the verifier), the lease of its cell (the bytes of its one form), the service type, the guard (the catalog version it serves and its
+service behind the verifier), where the service runs, the
+lease of its cell or the place of a shared service (the bytes of its one form; the content has
+exactly one of them), the service type, the guard (the catalog version it serves and its
 instance, both of which the client read from the guard right before signing: FW-311, FW-321),
 the method and the SHA-256 of the delegation bytes sent in Aura-Delegation; it checks the length
 of the body hash and of the nonce and the time in milliseconds, which lies from PAST_MS before
@@ -35,7 +37,7 @@ import sys
 import secp256k1
 from delegation import field_bytes, field_varint, unknown_fields
 
-DOMAIN = b"mirrorboards/identity/call/v3"
+DOMAIN = b"mirrorboards/identity/call/v4"
 CHAIN_ID = "mirrorboards-test"
 PAST_MS = 60_000
 FUTURE_MS = 5_000
@@ -46,6 +48,8 @@ TARGET = "mania/echo"
 OWNER = "akash1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnwduagr"
 PROVIDER = "akash1lll0ml8mltul3alk7h608uh37rh7am0vzuaj0f"
 LEASE = f"{OWNER}/7/1/1/{PROVIDER}"
+# The place of a shared service at a provider in its one form provider/name.
+PLACE = f"{PROVIDER}/xs3"
 SERVICE_TYPE = "xboards.echo.v1.Echo"
 CATALOG_VERSION = 3
 INSTANCE = bytes(range(0xA0, 0xA0 + INSTANCE_LENGTH))
@@ -65,6 +69,7 @@ def content(
     chain_id=CHAIN_ID,
     target=TARGET,
     lease=LEASE,
+    place="",
     service_type=SERVICE_TYPE,
     catalog_version=CATALOG_VERSION,
     instance=INSTANCE,
@@ -82,14 +87,15 @@ def content(
         field_bytes(1, chain_id.encode())
         + field_bytes(2, target.encode())
         + field_bytes(3, lease.encode())
-        + field_bytes(4, service_type.encode())
-        + field_varint(5, catalog_version)
-        + field_bytes(6, instance)
-        + field_bytes(7, method.encode())
-        + field_bytes(8, delegation_sha256)
-        + field_bytes(9, body_sha256)
-        + field_varint(10, at)
-        + field_bytes(11, nonce)
+        + field_bytes(4, place.encode())
+        + field_bytes(5, service_type.encode())
+        + field_varint(6, catalog_version)
+        + field_bytes(7, instance)
+        + field_bytes(8, method.encode())
+        + field_bytes(9, delegation_sha256)
+        + field_bytes(10, body_sha256)
+        + field_varint(11, at)
+        + field_bytes(12, nonce)
         + extra
     )
 
@@ -148,7 +154,7 @@ def cases():
 
         # Screening does not check the signature: a good content passes it.
         refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature", screen="ok"),
-        refused("signature over the delegation domain", signed(good, domain=b"mirrorboards/identity/delegation/v1"), "signature", screen="ok"),
+        refused("signature over the delegation domain", signed(good, domain=b"mirrorboards/identity/delegation/v2"), "signature", screen="ok"),
         refused("signature without the domain", signed(good, domain=b""), "signature", screen="ok"),
         refused("high s", envelope(good, secp256k1.high_s(good_signature)), "signature", screen="ok"),
         refused("signature of 63 bytes", envelope(good, good_signature[:63]), "signature", screen="ok"),
@@ -173,8 +179,8 @@ def cases():
         ],
         # The field chain_id (1) with the wire type varint instead of length-delimited.
         refused("chain_id with the wrong wire type", signed(field_varint(1, 7) + content(chain_id="")), "decode"),
-        # The time (10) as length-delimited, as the Timestamp message of the first version was.
-        refused("the time as a message", signed(content(at=0) + field_bytes(10, field_varint(1, NOW // 1000))), "decode"),
+        # The time (11) as length-delimited, as the Timestamp message of the first version was.
+        refused("the time as a message", signed(content(at=0) + field_bytes(11, field_varint(1, NOW // 1000))), "decode"),
         refused("other chain", signed(content(chain_id="mirrorboards-other")), "chain_id"),
         refused("no target", signed(content(target="")), "target"),
         refused("another service", signed(content(target="acme/echo")), "target"),
@@ -189,6 +195,9 @@ def cases():
         refused("the lease in capitals", signed(content(lease=LEASE.upper())), "lease"),
         refused("the lease with a slash at the end", signed(content(lease=LEASE + "/")), "lease"),
         refused("the deployment of the lease", signed(content(lease=f"{OWNER}/7")), "lease"),
+        refused("a place instead of the lease", signed(content(lease="", place=PLACE)), "lease"),
+        refused("the text of the lease as a place", signed(content(lease="", place=LEASE)), "lease"),
+        refused("the lease and a place", signed(content(place=PLACE)), "lease"),
         # A call replayed at the guard of another lease differs in the lease and the instance: the
         # lease is compared first, so the guard names the lease (plan K18.7, section 5).
         refused("another lease and another guard instance", signed(content(lease=f"{OWNER}/8/1/1/{PROVIDER}", instance=bytes(INSTANCE_LENGTH))), "lease"),
@@ -222,6 +231,25 @@ def cases():
     ]
 
 
+def placed_cases():
+    """The same checks at the guard of a shared service, which runs at a place."""
+    good = content(lease="", place=PLACE)
+    return [
+        accepted("valid", good),
+        refused("no place", signed(content(lease="")), "place"),
+        refused("a lease instead of the place", signed(content()), "place"),
+        refused("the text of the place as a lease", signed(content(lease=PLACE)), "place"),
+        refused("the place and a lease", signed(content(place=PLACE)), "place"),
+        refused("another shared service of the provider", signed(content(lease="", place=f"{PROVIDER}/xsql")), "place"),
+        refused("the same service at another provider", signed(content(lease="", place="akash19guh0vtv/xs3")), "place"),
+        refused("the place with a slash at the end", signed(content(lease="", place=PLACE + "/")), "place"),
+        refused("the place in capitals", signed(content(lease="", place=PLACE.upper())), "place"),
+        refused("another service and another place", signed(content(target="acme/echo", lease="", place=LEASE)), "target"),
+        refused("another place and another service type", signed(content(lease="", place=LEASE, service_type="xboards.echo.v1.Other")), "place"),
+        refused("signature by another key", signed(good, private=OTHER_PRIVATE), "signature", screen="ok"),
+    ]
+
+
 def headers():
     """Header values: standard base64 with padding in its canonical form, nothing else. Stricter
     than Python's b64decode: an empty value and non-zero bits after the last character are
@@ -250,6 +278,7 @@ def vectors():
         "chain_id": CHAIN_ID,
         "target": TARGET,
         "lease": LEASE,
+        "place": PLACE,
         "service_type": SERVICE_TYPE,
         "catalog_version": CATALOG_VERSION,
         "guard_instance": INSTANCE.hex(),
@@ -267,6 +296,7 @@ def vectors():
         },
         "headers": headers(),
         "cases": cases(),
+        "placed_cases": placed_cases(),
     }
 
 

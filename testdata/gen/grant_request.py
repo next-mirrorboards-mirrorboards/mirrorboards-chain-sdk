@@ -30,7 +30,7 @@ import secp256k1
 
 IDENTITY_DOMAIN = b"mirrorboards/identity/aura-grant-request/v1"
 ACCOUNT_DOMAIN = b"aura/account/grant-request/v1"
-DELEGATION_DOMAIN = b"mirrorboards/identity/delegation/v1"
+DELEGATION_DOMAIN = b"mirrorboards/identity/delegation/v2"
 MIRRORBOARDS_CHAIN_ID = "mirrorboards-test"
 AURA_CHAIN_ID = "aura-test"
 AURA_PREFIX = "akash"

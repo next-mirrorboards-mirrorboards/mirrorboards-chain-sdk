@@ -56,14 +56,24 @@ Rust: `installation::is_installation`; wektory: `testdata/installation/vectors.j
 
 Tożsamość pozwala innemu kluczowi podpisywać w jej imieniu (FW-88, FW-186). `Delegation`
 niesie bajty `DelegationContent` i podpis klucza tożsamości: secp256k1, 64 bajty r || s
-z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v1` || bajty treści). Weryfikacja
-sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, okres
-ważności (klucz urządzenia `CLIENT` najwyżej 30 dni) i czas; ani koperta, ani treść (razem z jej
-czasami) nie może mieć nieznanych pól: weryfikator, który pomija pole, przeoczyłby ograniczenie
-dodane później. To pierwszy etap, `verify`, który daje `VerifiedDelegation` (bez `Clone`). Odwołania zna
-łańcuch (zapytanie `Revocation`), więc drugi etap, `unrevoked(stan, now)`, przyjmuje stan
-z łańcucha, sprawdza jeszcze raz okres ważności w chwili `now` i dopiero on daje
-`AuthorizedDelegation`, która autoryzuje klucz.
+z niskim s, nad SHA-256(`mirrorboards/identity/delegation/v2` || bajty treści). Weryfikacja
+sprawdza podpis przed dekodowaniem treści, potem łańcuch, tożsamość, rodzaj, klucz, pola rodzaju
+i czas; ani koperta, ani treść (razem z jej czasami) nie może mieć nieznanych pól: weryfikator,
+który pomija pole, przeoczyłby ograniczenie dodane później.
+
+Rodzaje są dwa i mają różne pola; inny zestaw to odmowa `scope`:
+- `CLIENT`, klucz urządzenia: okres ważności, najwyżej 30 dni;
+- `SERVICE`, klucz działającej usługi: aura (`installation`) i dokładnie jedno miejsce, `lease` albo
+  `place`, a okresu nie ma. Delegacja obowiązuje, dopóki wiązanie usługi w tej aurze wskazuje to
+  miejsce (FW-316).
+
+`verify` to pierwszy etap i daje `VerifiedDelegation` (bez `Clone`). Odwołania zna łańcuch
+(zapytanie `Revocation`), więc drugi etap, `unrevoked(stan, now)`, przyjmuje stan z łańcucha
+i sprawdza jeszcze raz okres ważności w chwili `now`. Dla `CLIENT` daje on `ClientDelegation`, która
+autoryzuje klucz. Dla `SERVICE` daje `UnboundService`, która niczego nie autoryzuje: potrzebny jest
+trzeci etap, `bound(aura, miejsce)`, z miejscem z wiązania usługi, które wołający przeczytał
+z dowodem, i dopiero on daje `ServiceDelegation`. Czy najem z wiązania trwa i ma środki, sprawdza
+jeszcze wołający.
 Weryfikacja jest tylko w Rust (`delegation`); wektory
 `testdata/delegation/vectors.json` pisze `testdata/gen/delegation.py`:
 
@@ -104,13 +114,14 @@ python3 -B testdata/gen/grant_request.py --check    # sprawdza, czy plik się zg
 
 Klucz z delegacji podpisuje jedno wywołanie usługi w imieniu tożsamości (D3, AF-Q185).
 `CallSignature` niesie bajty `CallContent` i podpis: secp256k1, 64 bajty r || s z niskim s, nad
-SHA-256(`mirrorboards/identity/call/v3` || bajty treści). Treść to chain-id Mirrorboards, cel
-(pełna nazwa tożsamości usługi, np. `mania/echo`), najem komórki strażnika w jedynej formie
-`owner/dseq/gseq/oseq/provider` (z wiązania usługi, FW-316), typ usługi, wersja wpisu katalogu, którą
+SHA-256(`mirrorboards/identity/call/v4` || bajty treści). Treść to chain-id Mirrorboards, cel
+(pełna nazwa tożsamości usługi, np. `mania/echo`), miejsce, w którym działa usługa
+(z jej wiązania, FW-316): najem w jedynej formie `owner/dseq/gseq/oseq/provider` albo miejsce
+wspólnej usługi w jedynej formie `provider/nazwa`, dokładnie jedno z nich (`at::At`), typ usługi, wersja wpisu katalogu, którą
 obsługuje strażnik (FW-311), 16-bajtowa instancja uruchomienia strażnika (FW-321), ścieżka
 metody (`/<typ>/<metoda>`), SHA-256 bajtów delegacji z `Aura-Delegation`, SHA-256 ciała żądania
 HTTP, czas w milisekundach Unix i 16 losowych bajtów nonce. Chain-id i cel sprawiają, że podpis
-nie przechodzi do innej sieci ani do innej usługi, także tego samego typu; najem, że nie przechodzi
+nie przechodzi do innej sieci ani do innej usługi, także tego samego typu; miejsce, że nie przechodzi
 do strażnika innej komórki, także u tego samego providera (FW-321); typ, wersja
 i instancja, że nie przechodzi do innego kodu usługi ani do innego uruchomienia strażnika, także
 po restarcie z pustą pamięcią nonce; skrót delegacji, że nie przechodzi z inną delegacją tego
@@ -119,7 +130,7 @@ samego klucza (FW-115).
 Klient wysyła podpis w nagłówku `Aura-Signature`, a delegację w `Aura-Delegation`, oba jako
 standardowy base64 z dopełnieniem w postaci kanonicznej (`encode_header`, `decode_header`).
 Strażnik (`call::verify`) sprawdza podpis kluczem z delegacji przed dekodowaniem treści, potem
-łańcuch, cel (usługa za strażnikiem), typ, wersję i instancję (`call::Guard`; inne to
+łańcuch, cel (usługa za strażnikiem), miejsce, typ, wersję i instancję (`call::Guard`; inne to
 `CallError::Guard`), metodę i skrót delegacji względem żądania, które widzi, długość skrótu ciała
 i nonce i czas: od `PAST_MS` (60 s) przed zegarem strażnika do `FUTURE_MS` (5 s) po nim,
 włącznie.

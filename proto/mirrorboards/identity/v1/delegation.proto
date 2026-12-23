@@ -15,9 +15,13 @@ enum DelegationKind {
   DELEGATION_KIND_UNSPECIFIED = 0;
   // Klucz urządzenia, którym podpisuje `x`; trwa najwyżej 30 dni (FW-88).
   DELEGATION_KIND_CLIENT = 1;
+  // Klucz działającej usługi, którym podpisuje łącznik jej komórki. Nie ma terminu: obowiązuje,
+  // dopóki wiązanie usługi w aurze wskazuje miejsce z delegacji (FW-316, AF-Q320).
+  DELEGATION_KIND_SERVICE = 2;
 }
 
-// Treść delegacji, podpisywana jako bajty.
+// Treść delegacji, podpisywana jako bajty. `CLIENT` ma okres ważności i nie ma pól 7-9;
+// `SERVICE` ma `installation` i dokładnie jedno z `lease` i `place`, a okresu nie ma.
 message DelegationContent {
   // Chain-id łańcucha Mirrorboards, na którym leży tożsamość.
   string chain_id = 1;
@@ -32,6 +36,12 @@ message DelegationContent {
   google.protobuf.Timestamp not_before = 5;
   // Koniec ważności.
   google.protobuf.Timestamp not_after = 6;
+  // Chain-id aury, w której działa usługa: delegacja nie przechodzi do innej instalacji.
+  string installation = 7;
+  // Najem komórki usługi, w jedynej formie `owner/dseq/gseq/oseq/provider`.
+  string lease = 8;
+  // Miejsce wspólnej usługi u providera, w jedynej formie `provider/nazwa`.
+  string place = 9;
 }
 
 // Podpisana delegacja. Podpis obejmuje bajty treści tak, jak przyszły (FW-69): odbiorca
@@ -40,6 +50,6 @@ message Delegation {
   // Zakodowane DelegationContent.
   bytes content = 1;
   // Podpis kluczem tożsamości: secp256k1 nad SHA-256(domena || content), 64 bajty r||s
-  // z niskim s; domena to `mirrorboards/identity/delegation/v1`.
+  // z niskim s; domena to `mirrorboards/identity/delegation/v2`.
   bytes signature = 2;
 }
