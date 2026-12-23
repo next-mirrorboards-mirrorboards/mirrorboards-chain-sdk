@@ -11,16 +11,20 @@ ascending order. Keys 1, 2 and 3 are the plain header: the version of the envelo
 the algorithm suite from the registry and the key epoch. The keys from 4 on belong to the
 format. A reader checks, in this order: the size, the number of data items, the shape (one map
 with unsigned keys in ascending order), the version, the suite, the epoch, and last that the
-bytes are exactly the encoding of what it read. Vectors use a test format with version 1, at
-most 256 bytes and one byte string under key 4.
+bytes are exactly the encoding of what it read; the suite must be in the registry and then among
+the suites of the format. Vectors use a test format with version 1, at most 256 bytes, suite 1
+only and one byte string under key 4.
 """
 
 import json
 import pathlib
 import sys
 
-FORMAT = {"version": 1, "most_bytes": 256}
-SUITES = {1: "suite 1: HPKE Base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Ed25519 sender signature"}
+FORMAT = {"version": 1, "most_bytes": 256, "suites": [1]}
+SUITES = {
+    1: "suite 1: HPKE Base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Ed25519 sender signature",
+    2: "suite 2: the encryption of suite 1; secp256k1 sender signature with the identity key of the organization",
+}
 
 
 def head(major, argument):
@@ -54,7 +58,9 @@ def cases():
     yield {"name": "an empty body", "hex": envelope(body=b""), "suite": 1, "epoch": 7, "body": b""}
 
     yield {"name": "an unknown version", "hex": envelope(version=2), "error": "UnknownVersion(2)"}
-    yield {"name": "an unknown suite", "hex": envelope(suite=2), "error": "UnknownSuite(2)"}
+    yield {"name": "an unknown suite", "hex": envelope(suite=3), "error": "UnknownSuite(3)"}
+    yield {"name": "a suite of the registry that the format does not take", "hex": envelope(suite=2), "error": "SuiteNotOfFormat(2)"}
+    yield {"name": "a suite the format does not take is named before a malformed epoch", "hex": cmap([(uint(1), uint(1)), (uint(2), uint(2)), (uint(3), bstr(b"x")), (uint(4), bstr(b""))]), "error": "SuiteNotOfFormat(2)"}
     yield {"name": "suite 0 is not in the registry", "hex": envelope(suite=0), "error": "UnknownSuite(0)"}
     yield {"name": "the version is checked before the suite", "hex": envelope(version=9, suite=9), "error": "UnknownVersion(9)"}
     yield {"name": "an unknown suite is named before a malformed epoch", "hex": cmap([(uint(1), uint(1)), (uint(2), uint(5)), (uint(3), bstr(b"x")), (uint(4), bstr(b""))]), "error": "UnknownSuite(5)"}
@@ -100,7 +106,7 @@ def vectors():
         out.append(item)
     return {
         "description": "Envelope header (FW-208): one deterministic CBOR map, keys 1 version, 2 suite, 3 epoch, then the keys of the format; "
-        "a reader checks size, items, shape, version, suite, epoch, then canonical bytes. Test format: version 1, at most 256 bytes, key 4 a byte string.",
+        "a reader checks size, items, shape, version, suite (registry, then format), epoch, then canonical bytes. Test format: version 1, at most 256 bytes, suite 1, key 4 a byte string.",
         "format": FORMAT,
         "suites": {str(k): v for k, v in SUITES.items()},
         "cases": out,

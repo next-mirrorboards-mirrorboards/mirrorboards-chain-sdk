@@ -23,6 +23,7 @@ struct Vectors {
 struct VectorFormat {
     version: u64,
     most_bytes: usize,
+    suites: Vec<u64>,
 }
 
 #[derive(Deserialize)]
@@ -50,10 +51,17 @@ fn vectors() -> Vectors {
     vectors
 }
 
+/// Zestawy testowego formatu z wektorów; `Format` trzyma je jako `&'static`, więc lista jest
+/// tu stała, a test sprawdza, że wektory mówią to samo.
+const SUITES: &[Suite] = &[Suite::One];
+
 fn format(vectors: &Vectors) -> Format {
+    let suites: Vec<u64> = SUITES.iter().map(|s| s.number()).collect();
+    assert_eq!(vectors.format.suites, suites, "zestawy testowego formatu");
     Format {
         version: vectors.format.version,
         most_bytes: vectors.format.most_bytes,
+        suites: SUITES,
     }
 }
 
@@ -100,8 +108,8 @@ fn the_registry_is_the_one_of_the_vectors() {
         let number: u64 = number.parse().expect("numer zestawu");
         assert_eq!(Suite::from_number(number).map(Suite::number), Ok(number));
     }
-    assert_eq!(vectors.suites.len(), 1, "rejestr zna dziś jeden zestaw");
-    for unknown in [0, 2, u64::MAX] {
+    assert_eq!(vectors.suites.len(), 2, "rejestr zna dziś dwa zestawy");
+    for unknown in [0, 3, u64::MAX] {
         assert_eq!(
             Suite::from_number(unknown),
             Err(EnvelopeError::UnknownSuite(unknown))
@@ -115,6 +123,7 @@ fn a_format_cannot_write_a_header_key() {
     let format = Format {
         version: 1,
         most_bytes: 256,
+        suites: &[Suite::One],
     };
     let header = Header {
         suite: Suite::One,
@@ -129,12 +138,28 @@ fn a_format_cannot_write_its_keys_out_of_order() {
     let format = Format {
         version: 1,
         most_bytes: 256,
+        suites: &[Suite::One],
     };
     let header = Header {
         suite: Suite::One,
         epoch: 0,
     };
     envelope::encode(format, header, vec![(5, cbor::uint(0)), (4, cbor::uint(0))]);
+}
+
+#[test]
+#[should_panic(expected = "one of the suites of the format")]
+fn a_format_cannot_write_a_suite_it_does_not_take() {
+    let format = Format {
+        version: 1,
+        most_bytes: 256,
+        suites: &[Suite::One],
+    };
+    let header = Header {
+        suite: Suite::Two,
+        epoch: 0,
+    };
+    envelope::encode(format, header, vec![(4, cbor::uint(0))]);
 }
 
 #[test]

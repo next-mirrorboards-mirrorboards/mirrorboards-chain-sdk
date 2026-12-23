@@ -5,9 +5,9 @@
 //! koperty (np. pakiet sekretów komórki w SDK aury).
 //!
 //! Czytelnik ([`decode`]) sprawdza po kolei: rozmiar, liczbę elementów danych, kształt (mapa
-//! z kluczami bez znaku rosnąco), wersję, zestaw, epokę, a na końcu, że bajty są dokładnie
-//! kodowaniem tego, co przeczytał. Nieznana wersja i nieznany zestaw to nazwane błędy, zanim
-//! czytelnik obejrzy resztę. Wektory są w `testdata/envelope/vectors.json` z niezależnego
+//! z kluczami bez znaku rosnąco), wersję, zestaw (najpierw rejestr, potem zestawy formatu), epokę,
+//! a na końcu, że bajty są dokładnie kodowaniem tego, co przeczytał. Nieznana wersja, nieznany
+//! zestaw i zestaw, którego format nie przyjmuje, to nazwane błędy, zanim czytelnik obejrzy resztę. Wektory są w `testdata/envelope/vectors.json` z niezależnego
 //! generatora.
 //!
 //! Zestaw domyślny i zestawy dozwolone będą parametrami łańcucha (FW-209); do tego kroku każdy
@@ -30,6 +30,9 @@ pub enum Suite {
     /// Zestaw 1: HPKE w trybie Base (RFC 9180) z DHKEM(X25519, HKDF-SHA256), HKDF-SHA256
     /// i AES-256-GCM oraz podpis nadawcy Ed25519 (RFC 8032, weryfikacja według ZIP-215).
     One,
+    /// Zestaw 2: szyfrowanie jak w zestawie 1, podpis nadawcy secp256k1 kluczem tożsamości
+    /// organizacji (ECDSA nad SHA-256, niskie `s`) w domenie formatu koperty.
+    Two,
 }
 
 impl Suite {
@@ -37,6 +40,7 @@ impl Suite {
     pub const fn number(self) -> u64 {
         match self {
             Self::One => 1,
+            Self::Two => 2,
         }
     }
 
@@ -44,16 +48,20 @@ impl Suite {
     pub const fn from_number(number: u64) -> Result<Self, EnvelopeError> {
         match number {
             1 => Ok(Self::One),
+            2 => Ok(Self::Two),
             _ => Err(EnvelopeError::UnknownSuite(number)),
         }
     }
 }
 
-/// Format jednego rodzaju koperty: wersja, którą zna czytelnik, i największa koperta w bajtach.
+/// Format jednego rodzaju koperty: wersja, którą zna czytelnik, największa koperta w bajtach
+/// i zestawy z rejestru, które format przyjmuje (podpis nadawcy należy do formatu, więc format
+/// jednego rodzaju podpisu nie przyjmuje zestawu z innym).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Format {
     pub version: u64,
     pub most_bytes: usize,
+    pub suites: &'static [Suite],
 }
 
 /// Jawny nagłówek koperty (FW-208). Wersję daje [`Format`].
@@ -76,6 +84,8 @@ pub enum EnvelopeError {
     UnknownVersion(u64),
     #[error("the envelope uses algorithm suite {0}, which this reader does not know")]
     UnknownSuite(u64),
+    #[error("the envelope uses algorithm suite {0}, which its format does not take")]
+    SuiteNotOfFormat(u64),
 }
 
 /// Przeczytana koperta: nagłówek i pola formatu (klucze od [`FIRST_FORMAT_KEY`]).
@@ -112,8 +122,13 @@ impl Opened {
 }
 
 /// Kodowanie koperty z nagłówkiem `header` w formacie `format` i polami `fields`. Klucze pól
-/// muszą rosnąć ściśle od [`FIRST_FORMAT_KEY`]: to błąd programu formatu, więc panika.
+/// muszą rosnąć ściśle od [`FIRST_FORMAT_KEY`], a zestaw nagłówka należeć do zestawów formatu:
+/// jedno i drugie to błąd programu formatu, więc panika.
 pub fn encode(format: Format, header: Header, fields: Vec<(u64, Value)>) -> Vec<u8> {
+    assert!(
+        format.suites.contains(&header.suite),
+        "the suite of the header is one of the suites of the format"
+    );
     assert!(
         ascending(fields.iter().map(|(k, _)| *k), FIRST_FORMAT_KEY),
         "the keys of an envelope format rise strictly from {FIRST_FORMAT_KEY}"
@@ -160,6 +175,9 @@ pub fn decode(format: Format, bytes: &[u8]) -> Result<Opened, EnvelopeError> {
         return Err(EnvelopeError::UnknownVersion(version));
     }
     let suite = Suite::from_number(cbor::as_uint(header(SUITE_KEY)?)?)?;
+    if !format.suites.contains(&suite) {
+        return Err(EnvelopeError::SuiteNotOfFormat(suite.number()));
+    }
     let epoch = cbor::as_uint(header(EPOCH_KEY)?)?;
 
     let fields: Vec<(u64, Value)> = keyed

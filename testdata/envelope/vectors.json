@@ -1,11 +1,15 @@
 {
-  "description": "Envelope header (FW-208): one deterministic CBOR map, keys 1 version, 2 suite, 3 epoch, then the keys of the format; a reader checks size, items, shape, version, suite, epoch, then canonical bytes. Test format: version 1, at most 256 bytes, key 4 a byte string.",
+  "description": "Envelope header (FW-208): one deterministic CBOR map, keys 1 version, 2 suite, 3 epoch, then the keys of the format; a reader checks size, items, shape, version, suite (registry, then format), epoch, then canonical bytes. Test format: version 1, at most 256 bytes, suite 1, key 4 a byte string.",
   "format": {
     "version": 1,
-    "most_bytes": 256
+    "most_bytes": 256,
+    "suites": [
+      1
+    ]
   },
   "suites": {
-    "1": "suite 1: HPKE Base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Ed25519 sender signature"
+    "1": "suite 1: HPKE Base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM; Ed25519 sender signature",
+    "2": "suite 2: the encryption of suite 1; secp256k1 sender signature with the identity key of the organization"
   },
   "cases": [
     {
@@ -36,8 +40,18 @@
     },
     {
       "name": "an unknown suite",
+      "hex": "a401010203030704467365616c6564",
+      "error": "UnknownSuite(3)"
+    },
+    {
+      "name": "a suite of the registry that the format does not take",
       "hex": "a401010202030704467365616c6564",
-      "error": "UnknownSuite(2)"
+      "error": "SuiteNotOfFormat(2)"
+    },
+    {
+      "name": "a suite the format does not take is named before a malformed epoch",
+      "hex": "a4010102020341780440",
+      "error": "SuiteNotOfFormat(2)"
     },
     {
       "name": "suite 0 is not in the registry",
