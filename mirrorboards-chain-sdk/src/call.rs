@@ -239,17 +239,23 @@ pub fn sign(content: &CallContent, private_key: &[u8]) -> Result<Vec<u8>, SignEr
     Ok(call.encode_to_vec())
 }
 
-/// Treść wywołania po [`screen`], z niesprawdzonym podpisem: nonce wolno w niej tylko
+/// Treść wywołania po [`screen`], z niesprawdzonym podpisem: nonce i czas wolno w niej tylko
 /// porównać z już zapamiętanymi, nigdy zapamiętać.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenedCall {
     nonce: [u8; NONCE_LENGTH],
+    time_ms: u64,
 }
 
 impl ScreenedCall {
     /// Nonce z treści, jeszcze bez podpisu.
     pub fn nonce(&self) -> &[u8; NONCE_LENGTH] {
         &self.nonce
+    }
+
+    /// Czas z treści w milisekundach od epoki Unix, jeszcze bez podpisu.
+    pub fn time_ms(&self) -> u64 {
+        self.time_ms
     }
 }
 
@@ -264,6 +270,7 @@ pub fn screen(
     let call = envelope(signature)?;
     check_content(&call.content, request, now_ms).map(|verified| ScreenedCall {
         nonce: verified.nonce,
+        time_ms: verified.time_ms,
     })
 }
 
