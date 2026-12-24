@@ -1,19 +1,16 @@
-//! Liczenie rekordów odpowiedzi przed dekodowaniem (`wire`): rekordy całego drzewa, wystąpienia
-//! pól-wiadomości i bajty, które nie są protobufem, na odpowiedzi ABCI o wpis z dowodem.
+//! Granica odpowiedzi (`wire`): rekordy całego drzewa, wpisy pól każdego rodzaju i bajty, które
+//! nie są protobufem, sprawdzane przed dekodowaniem, na odpowiedzi ABCI o wpis z dowodem.
 
-use std::cell::Cell;
-
-use buffa::{DEFAULT_UNKNOWN_FIELD_LIMIT, DecodeContext, DecodeError, Message as _, MessageView};
+use buffa::Message as _;
+use buffa::bytes::Bytes;
 use mirrorboards_chain_sdk::chain::{STORE_ANSWER_RECORDS, StoreAnswer};
 use mirrorboards_chain_sdk::proof::MAX_DEPTH;
-use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::__buffa::view::{
-    ABCIQueryResponseView, ProofOpView,
-};
+use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::__buffa::view::ABCIQueryResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::{
     ABCIQueryResponse, ProofOp, ProofOps,
 };
 use mirrorboards_chain_sdk::wire::{
-    self, Bound, Bounded as _, Counted, Exceeded, FLAT, Field, Shape,
+    self, Bound, Bounded as _, Exceeded, FLAT, Field, Kind, Refusal, Shape, Width,
 };
 
 /// Najwięcej bajtów odpowiedzi węzła Mirrorboards, z którą pyta strażnik.
@@ -48,9 +45,9 @@ fn answer(ops: usize) -> Vec<u8> {
     .encode_to_vec()
 }
 
-/// Odpowiedź tuż pod limitem bajtów z największą liczbą operacji: pole `proof_ops` z samymi
-/// pustymi operacjami (2 bajty każda).
-fn empty_ops() -> (Vec<u8>, usize) {
+/// Odpowiedź w limicie bajtów z największą liczbą operacji: pole `proof_ops` z samymi pustymi
+/// operacjami.
+fn empty_ops() -> Vec<u8> {
     // Znacznik pola 8 i trzy bajty długości.
     let ops = (MESSAGE_LIMIT - 4) / 2;
     let mut answer = vec![0x42];
@@ -62,19 +59,13 @@ fn empty_ops() -> (Vec<u8>, usize) {
     answer.push(u8::try_from(length).unwrap());
     answer.extend([0x0a, 0x00].repeat(ops));
     assert!(answer.len() <= MESSAGE_LIMIT);
-    (answer, ops)
+    answer
 }
 
-/// Bajty pamięci elementów, które dekodowanie widoku `V` z `buf` naliczyło (buffa liczy na każdy
-/// element pola `repeated` jego rozmiar w pamięci, zanim go utworzy), i wynik dekodowania.
-fn charged<'a, V: MessageView<'a>>(buf: &'a [u8]) -> (usize, Result<(), DecodeError>) {
-    let unknown = Cell::new(DEFAULT_UNKNOWN_FIELD_LIMIT);
-    let elements = Cell::new(usize::MAX);
-    let decoded = V::decode_view_with_ctx(
-        buf,
-        DecodeContext::new(buffa::RECURSION_LIMIT, &unknown).with_element_memory(&elements),
-    );
-    (usize::MAX - elements.get(), decoded.map(|_| ()))
+/// Odpowiedź `bytes` przez granicę odpowiedzi ABCI: wpis albo odmowa.
+fn decoded(bytes: Vec<u8>) -> Result<ABCIQueryResponse, Refusal> {
+    wire::decode::<ABCIQueryResponseView<'static>, StoreAnswer>(Bytes::from(bytes))
+        .map(|view| view.to_owned_message())
 }
 
 #[test]
@@ -83,10 +74,8 @@ fn an_honest_answer_counts_every_record_and_decodes() {
     let records = 9 + MAX_DEPTH * 4;
     assert!(records <= STORE_ANSWER_RECORDS);
     assert_eq!(wire::count(&honest, &StoreAnswer::BOUND), Ok(records));
-    assert_eq!(
-        charged::<Counted<ABCIQueryResponseView<'_>, StoreAnswer>>(&honest),
-        (MAX_DEPTH * size_of::<ProofOpView<'_>>(), Ok(()))
-    );
+    let answer = decoded(honest).unwrap();
+    assert_eq!(answer.proof_ops.ops.len(), MAX_DEPTH);
 }
 
 #[test]
@@ -96,40 +85,29 @@ fn one_operation_past_the_bound_stops_the_count_at_it() {
         Err(Exceeded::Entries {
             number: 1,
             most: MAX_DEPTH,
-            // Osiem pól przed `proof_ops`, samo pole i operacje z trzema polami.
+            // Sześć pól przed `proof_ops`, samo pole i operacje z trzema polami.
             read: 6 + 1 + MAX_DEPTH * 4 + 1,
         })
     );
 }
 
-/// Odpowiedź tuż pod limitem bajtów z samymi pustymi operacjami: dekodowanie bez liczenia tworzy
-/// każdą z nich, a liczenie odmawia na pierwszej ponad granicę i nie tworzy żadnej.
+/// Odpowiedź w limicie bajtów z największą liczbą operacji odpada na pierwszej operacji ponad
+/// granicę, przed dekodowaniem.
 #[test]
-fn an_answer_of_empty_operations_is_refused_before_any_is_made() {
-    let (empty, ops) = empty_ops();
+fn an_answer_of_the_most_operations_is_refused_at_the_first_past_the_bound() {
+    let exceeded = Exceeded::Entries {
+        number: 1,
+        most: MAX_DEPTH,
+        read: 1 + MAX_DEPTH + 1,
+    };
     assert_eq!(
-        wire::count(&empty, &StoreAnswer::BOUND),
-        Err(Exceeded::Entries {
-            number: 1,
-            most: MAX_DEPTH,
-            read: 1 + MAX_DEPTH + 1,
-        })
+        wire::count(&empty_ops(), &StoreAnswer::BOUND),
+        Err(exceeded)
     );
-    assert_eq!(
-        charged::<ABCIQueryResponseView<'_>>(&empty),
-        (ops * size_of::<ProofOpView<'_>>(), Ok(()))
-    );
-    assert_eq!(
-        charged::<Counted<ABCIQueryResponseView<'_>, StoreAnswer>>(&empty),
-        (0, Err(DecodeError::Custom(wire::OVER_BOUND)))
-    );
-    assert_eq!(
-        Counted::<ABCIQueryResponseView<'_>, StoreAnswer>::decode_view(&empty).err(),
-        Some(DecodeError::Custom(wire::OVER_BOUND))
-    );
+    assert!(matches!(decoded(empty_ops()), Err(Refusal::Bound(refused)) if refused == exceeded));
 }
 
-/// Nieznane pola też są rekordami: po dekodowaniu każde jest osobnym polem w pamięci.
+/// Nieznane pola też są rekordami.
 #[test]
 fn unknown_fields_count_against_the_records() {
     let unknown = [0x78, 0x00].repeat(STORE_ANSWER_RECORDS + 1);
@@ -153,7 +131,7 @@ fn the_records_of_nested_messages_count_too() {
     const OUTER: Shape = Shape::new(&[Field {
         number: 1,
         most: 2,
-        shape: &INNER,
+        kind: Kind::Message(&INNER),
     }]);
     let bound = Bound {
         shape: &OUTER,
@@ -219,9 +197,87 @@ fn a_shape_holds_at_most_its_fields() {
             .map(|number| Field {
                 number,
                 most: 1,
-                shape: &FLAT,
+                kind: Kind::Bytes,
             })
             .collect(),
     );
     let _ = Shape::new(fields);
+}
+
+/// Napisy i liczby `repeated`: wpisem jest każde wystąpienie napisu i każda liczba, także w
+/// spakowanym rekordzie, a każda liczba jest też rekordem.
+#[test]
+fn every_string_and_every_number_is_an_entry() {
+    const SHAPE: Shape = Shape::new(&[
+        Field {
+            number: 1,
+            most: 2,
+            kind: Kind::Bytes,
+        },
+        Field {
+            number: 2,
+            most: 3,
+            kind: Kind::Numbers(Width::Varint),
+        },
+        Field {
+            number: 3,
+            most: 2,
+            kind: Kind::Numbers(Width::Fixed32),
+        },
+        Field {
+            number: 4,
+            most: 1,
+            kind: Kind::Numbers(Width::Fixed64),
+        },
+    ]);
+    let bound = Bound {
+        shape: &SHAPE,
+        records: 16,
+    };
+    // Dwa napisy, trzy varinty (dwa spakowane, jeden nie), dwie liczby 4-bajtowe i jedna
+    // 8-bajtowa, obie spakowane.
+    let full = [
+        vec![0x0a, 0x00, 0x0a, 0x01, 0x61],
+        vec![0x12, 0x03, 0x01, 0x80, 0x01, 0x10, 0x05],
+        vec![0x1a, 0x08, 1, 0, 0, 0, 2, 0, 0, 0],
+        vec![0x22, 0x08, 1, 0, 0, 0, 0, 0, 0, 0],
+    ]
+    .concat();
+    assert_eq!(wire::count(&full, &bound), Ok(8));
+    for (more, number, most, read) in [
+        (vec![0x0a, 0x00], 1, 2, 9),
+        (vec![0x10, 0x07], 2, 3, 9),
+        (vec![0x12, 0x01, 0x07], 2, 3, 9),
+        (vec![0x1d, 3, 0, 0, 0], 3, 2, 9),
+        (vec![0x21, 0, 0, 0, 0, 0, 0, 0, 0], 4, 1, 9),
+    ] {
+        assert_eq!(
+            wire::count(&[full.clone(), more.clone()].concat(), &bound),
+            Err(Exceeded::Entries { number, most, read }),
+            "{more:02x?}"
+        );
+    }
+    // Spakowane liczby liczą się też jako rekordy.
+    let records = Bound {
+        shape: &SHAPE,
+        records: 2,
+    };
+    assert_eq!(
+        wire::count(&[0x12, 0x03, 0x01, 0x02, 0x03], &records),
+        Err(Exceeded::Records { most: 2, read: 3 })
+    );
+    // Rodzaj na drucie inny niż rodzaj pola i spakowane liczby urwane.
+    for (bytes, read) in [
+        (vec![0x08, 0x01], 1),
+        (vec![0x15, 0, 0, 0, 0], 1),
+        (vec![0x1a, 0x03, 1, 0, 0], 1),
+        (vec![0x22, 0x04, 1, 0, 0, 0], 1),
+        (vec![0x12, 0x02, 0x01, 0x80], 2),
+    ] {
+        assert_eq!(
+            wire::count(&bytes, &bound),
+            Err(Exceeded::Malformed { read }),
+            "{bytes:02x?}"
+        );
+    }
 }

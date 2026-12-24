@@ -32,7 +32,7 @@ use crate::proto::mirrorboards::installation::v1::{
     Installation, QueryClient as InstallationClient, QueryInstallationRequest,
     QueryInstallationsRequest,
 };
-use crate::wire::{self, Bound, Bounded, Counted, FLAT, Field, Shape};
+use crate::wire::{self, Bound, Bounded, Exceeded, FLAT, Field, Kind, Refusal, Shape};
 
 /// Klient węzła łańcucha Mirrorboards.
 pub struct Chain<T> {
@@ -57,30 +57,30 @@ impl<T> std::fmt::Debug for Transactions<T> {
 }
 
 /// Zapytania ABCI węzła łańcucha Cosmos SDK o wpisy magazynu, z dowodem i bez: ta sama usługa
-/// `cosmos.base.tendermint.v1beta1` w węźle Mirrorboards i w węźle aury. Odpowiedź o wpis liczy
-/// się przed dekodowaniem w granicy [`StoreAnswer`].
+/// `cosmos.base.tendermint.v1beta1` w węźle Mirrorboards i w węźle aury. Odpowiedź o wpis ma
+/// granicę [`StoreAnswer`], sprawdzaną przed dekodowaniem.
 pub struct Node<T> {
     node: NodeClient<T>,
     transport: T,
     config: ClientConfig,
 }
 
-/// Pola-wiadomości odpowiedzi ABCI: `proof_ops` (pole 8) raz, a w nim najwyżej
+/// Pola z granicą odpowiedzi ABCI: `proof_ops` (pole 8) raz, a w nim najwyżej
 /// [`proof::MAX_DEPTH`] operacji (pole 1).
 const STORE_ANSWER: Shape = Shape::new(&[Field {
     number: 8,
     most: 1,
-    shape: &PROOF_OPS,
+    kind: Kind::Message(&PROOF_OPS),
 }]);
 
-/// Pola-wiadomości `ProofOps`: operacje.
+/// Pola z granicą `ProofOps`: operacje.
 const PROOF_OPS: Shape = Shape::new(&[Field {
     number: 1,
     most: proof::MAX_DEPTH,
-    shape: &FLAT,
+    kind: Kind::Message(&FLAT),
 }]);
 
-/// Najwięcej rekordów odpowiedzi ABCI o wpis: uczciwa ma najwyżej 9 pól i po 4 rekordy na każdą
+/// Najwięcej rekordów odpowiedzi ABCI o wpis: odpowiedź ma 9 pól i po 4 rekordy na każdą
 /// z najwyżej [`proof::MAX_DEPTH`] operacji (wpis w `ProofOps` i trzy pola); granica to dwa
 /// razy tyle.
 pub const STORE_ANSWER_RECORDS: usize = 2 * (9 + proof::MAX_DEPTH * 4);
@@ -161,17 +161,17 @@ pub enum ChainError {
     /// Odpowiedź węzła nie ma oczekiwanego kształtu.
     #[error("the node gave an answer that cannot be read: {0}")]
     Unreadable(&'static str),
+    /// Odpowiedź węzła poza granicą swojego odczytu ([`wire`]).
+    #[error("the node gave an answer over the bound of its read: {0}")]
+    Bound(Exceeded),
 }
 
-impl ChainError {
-    /// Błąd wywołania z odpowiedzią poza granicą odczytu ([`wire::Counted`]) to odpowiedź nie do
-    /// przeczytania; każdy inny to błąd wywołania.
-    #[must_use]
-    pub fn of_call(error: ConnectError) -> Self {
-        if wire::over_bound(&error) {
-            Self::Unreadable(wire::OVER_BOUND)
-        } else {
-            Self::Call(error)
+impl From<Refusal> for ChainError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Call(error) => Self::Call(error),
+            Refusal::Bound(exceeded) => Self::Bound(exceeded),
+            Refusal::Decode(_) => Self::Unreadable("an answer that cannot be decoded"),
         }
     }
 }
@@ -541,22 +541,17 @@ where
         }
     }
 
-    /// Zapytanie ABCI `request` z odpowiedzią policzoną przed dekodowaniem ([`StoreAnswer`]).
+    /// Zapytanie ABCI `request` z odpowiedzią w granicy [`StoreAnswer`].
     async fn stored(&self, request: ABCIQueryRequest) -> Result<ABCIQueryResponse, ChainError> {
-        let response = connectrpc::client::call_unary::<
-            _,
-            _,
-            Counted<ABCIQueryResponseView<'static>, StoreAnswer>,
-        >(
+        let answer = wire::call::<_, _, ABCIQueryResponseView<'static>, StoreAnswer>(
             &self.transport,
             &self.config,
             SERVICE_ABCI_QUERY_SPEC.with_origin(connectrpc::SpecOrigin::Client),
             request,
             CallOptions::default(),
         )
-        .await
-        .map_err(ChainError::of_call)?;
-        Ok(response.into_owned())
+        .await?;
+        Ok(answer.view.to_owned_message())
     }
 
     /// Chain-id, który węzeł podaje o sobie (`GetNodeInfo`, pole `network` CometBFT). Węzeł może
