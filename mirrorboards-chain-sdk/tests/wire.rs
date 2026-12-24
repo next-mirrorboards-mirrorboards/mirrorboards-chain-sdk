@@ -91,6 +91,20 @@ fn one_operation_past_the_bound_stops_the_count_at_it() {
     );
 }
 
+/// Dowód (`proof_ops`, pole 8) jest w odpowiedzi najwyżej raz.
+#[test]
+fn the_proof_comes_at_most_once() {
+    assert_eq!(wire::count(&[0x42, 0x00], &StoreAnswer::BOUND), Ok(1));
+    assert_eq!(
+        wire::count(&[0x42, 0x00, 0x42, 0x00], &StoreAnswer::BOUND),
+        Err(Exceeded::Entries {
+            number: 8,
+            most: 1,
+            read: 2,
+        })
+    );
+}
+
 /// Odpowiedź w limicie bajtów z największą liczbą operacji odpada na pierwszej operacji ponad
 /// granicę, przed dekodowaniem.
 #[test]
