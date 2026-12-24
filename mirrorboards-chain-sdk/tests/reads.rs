@@ -5,8 +5,8 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
-    IDENTITY_ANSWER_RECORDS, IdentityAnswer, LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer,
-    TX_SIG_LIMIT, TxAnswer, TxData,
+    IDENTITY_ANSWER_RECORDS, IdentityAnswer, LISTED_RECORDS, MESSAGE_LIMIT,
+    REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
@@ -22,10 +22,10 @@ use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{
     TxBody, mode_info,
 };
 use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::__buffa::view::{
-    QueryIdentityByNameResponseView, QueryIdentityResponseView,
+    QueryIdentityByNameResponseView, QueryIdentityResponseView, QueryRevocationResponseView,
 };
 use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
-    Identity, PublicService, QueryIdentityResponse, Service,
+    Identity, PublicService, QueryIdentityResponse, QueryRevocationResponse, Service,
 };
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
@@ -431,4 +431,15 @@ fn an_identity_answer_has_a_bound() {
             read: 3,
         })
     );
+}
+
+#[test]
+fn a_revocation_answer_has_a_bound() {
+    let answer = QueryRevocationResponse {
+        revoked: true,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    assert_eq!(REVOCATION_ANSWER_RECORDS, 2);
+    holds::<QueryRevocationResponseView<'static>, RevocationAnswer>(&answer, 1);
 }

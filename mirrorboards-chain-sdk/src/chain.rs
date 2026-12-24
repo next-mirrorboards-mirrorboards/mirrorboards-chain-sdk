@@ -27,8 +27,10 @@ use crate::proto::cosmos::tx::v1beta1::{
     SERVICE_GET_TX_SPEC, SERVICE_SIMULATE_SPEC, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
-    __buffa::view::{QueryIdentityByNameResponseView, QueryIdentityResponseView},
-    Identity, QUERY_IDENTITY_BY_NAME_SPEC, QUERY_IDENTITY_SPEC, QueryClient as IdentityClient,
+    __buffa::view::{
+        QueryIdentityByNameResponseView, QueryIdentityResponseView, QueryRevocationResponseView,
+    },
+    Identity, QUERY_IDENTITY_BY_NAME_SPEC, QUERY_IDENTITY_SPEC, QUERY_REVOCATION_SPEC,
     QueryIdentityByNameRequest, QueryIdentityRequest, QueryRevocationRequest,
 };
 use crate::proto::mirrorboards::installation::v1::{
@@ -39,7 +41,6 @@ use crate::wire::{self, Bound, Bounded, Exceeded, FLAT, Field, Kind, Refusal, Sh
 
 /// Klient węzła łańcucha Mirrorboards.
 pub struct Chain<T> {
-    identity: IdentityClient<T>,
     installation: InstallationClient<T>,
     node: Node<T>,
     transactions: Transactions<T>,
@@ -484,6 +485,21 @@ impl Bounded for IdentityAnswer {
     };
 }
 
+/// Najwięcej rekordów odpowiedzi o odwołanie delegacji: odpowiedź ma 1 pole; granica to dwa razy
+/// tyle.
+pub const REVOCATION_ANSWER_RECORDS: usize = 2;
+
+/// Granica odpowiedzi o odwołanie delegacji ([`Chain::revocation`]).
+#[derive(Debug)]
+pub struct RevocationAnswer;
+
+impl Bounded for RevocationAnswer {
+    const BOUND: Bound = Bound {
+        shape: &FLAT,
+        records: REVOCATION_ANSWER_RECORDS,
+    };
+}
+
 /// Wywołanie unarne `spec` przez transport `transport` z odpowiedzią w granicy `B` ([`wire::call`]).
 async fn read<T, Req, V, B>(
     transport: &T,
@@ -597,7 +613,6 @@ where
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
         Self {
-            identity: IdentityClient::new(transport.clone(), config.clone()),
             installation: InstallationClient::new(transport.clone(), config.clone()),
             node: Node::new(transport.clone(), config.clone()),
             transactions: Transactions::new(transport.clone(), config.clone()),
@@ -659,7 +674,15 @@ where
             key: key.to_vec(),
             ..Default::default()
         };
-        let response = self.identity.revocation(request).await?.into_owned();
+        let response = read::<_, _, QueryRevocationResponseView<'static>, RevocationAnswer>(
+            &self.transport,
+            &self.config,
+            QUERY_REVOCATION_SPEC,
+            request,
+        )
+        .await?
+        .view
+        .to_owned_message();
 
         Ok(if response.revoked {
             Revocation::Revoked
