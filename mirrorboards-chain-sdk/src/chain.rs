@@ -34,8 +34,8 @@ use crate::proto::mirrorboards::identity::v1::{
     QueryIdentityByNameRequest, QueryIdentityRequest, QueryRevocationRequest,
 };
 use crate::proto::mirrorboards::installation::v1::{
-    Installation, QueryClient as InstallationClient, QueryInstallationRequest,
-    QueryInstallationsRequest,
+    __buffa::view::QueryInstallationResponseView, Installation, QUERY_INSTALLATION_SPEC,
+    QueryClient as InstallationClient, QueryInstallationRequest, QueryInstallationsRequest,
 };
 use crate::wire::{self, Bound, Bounded, Exceeded, FLAT, Field, Kind, Refusal, Shape};
 
@@ -500,6 +500,37 @@ impl Bounded for RevocationAnswer {
     };
 }
 
+/// Pola z granicą instalacji (`Installation`): cena gazu (`DecCoin`, pole 4) raz.
+const INSTALLATION: Shape = Shape::new(&[Field {
+    number: 4,
+    most: 1,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Rekordy instalacji z jej wpisem: wpis, 4 pola instalacji i 2 pola ceny gazu.
+const INSTALLATION_RECORDS: usize = 1 + 4 + 2;
+
+/// Pola z granicą odpowiedzi o instalację: instalacja (pole 1) raz.
+const INSTALLATION_ANSWER: Shape = Shape::new(&[Field {
+    number: 1,
+    most: 1,
+    kind: Kind::Message(&INSTALLATION),
+}]);
+
+/// Najwięcej rekordów odpowiedzi o instalację: instalacja z wpisem; granica to dwa razy tyle.
+pub const INSTALLATION_ANSWER_RECORDS: usize = 2 * INSTALLATION_RECORDS;
+
+/// Granica odpowiedzi o instalację ([`Chain::installation`]).
+#[derive(Debug)]
+pub struct InstallationAnswer;
+
+impl Bounded for InstallationAnswer {
+    const BOUND: Bound = Bound {
+        shape: &INSTALLATION_ANSWER,
+        records: INSTALLATION_ANSWER_RECORDS,
+    };
+}
+
 /// Wywołanie unarne `spec` przez transport `transport` z odpowiedzią w granicy `B` ([`wire::call`]).
 async fn read<T, Req, V, B>(
     transport: &T,
@@ -697,10 +728,17 @@ where
             chain_id: chain_id.to_owned(),
             ..Default::default()
         };
-        match self.installation.installation(request).await {
-            Ok(response) => Ok(response.into_owned().installation.into_option()),
-            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
+        match read::<_, _, QueryInstallationResponseView<'static>, InstallationAnswer>(
+            &self.transport,
+            &self.config,
+            QUERY_INSTALLATION_SPEC,
+            request,
+        )
+        .await
+        {
+            Ok(answer) => Ok(answer.view.to_owned_message().installation.into_option()),
+            Err(Refusal::Call(error)) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(refusal) => Err(refusal.into()),
         }
     }
 

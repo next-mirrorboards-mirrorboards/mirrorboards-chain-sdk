@@ -5,8 +5,9 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
-    IDENTITY_ANSWER_RECORDS, IdentityAnswer, LISTED_RECORDS, MESSAGE_LIMIT,
-    REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
+    IDENTITY_ANSWER_RECORDS, INSTALLATION_ANSWER_RECORDS, IdentityAnswer, InstallationAnswer,
+    LISTED_RECORDS, MESSAGE_LIMIT, REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer,
+    TX_SIG_LIMIT, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
@@ -14,6 +15,7 @@ use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{
     ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxMsgData, TxResponse,
 };
 use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::Coin;
+use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::DecCoin;
 use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
     BroadcastTxResponseView, GetTxResponseView, SimulateResponseView,
 };
@@ -26,6 +28,10 @@ use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::__buffa::view::{
 };
 use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
     Identity, PublicService, QueryIdentityResponse, QueryRevocationResponse, Service,
+};
+use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::__buffa::view::QueryInstallationResponseView;
+use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::{
+    Installation, QueryInstallationResponse,
 };
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
@@ -442,4 +448,42 @@ fn a_revocation_answer_has_a_bound() {
     .encode_to_vec();
     assert_eq!(REVOCATION_ANSWER_RECORDS, 2);
     holds::<QueryRevocationResponseView<'static>, RevocationAnswer>(&answer, 1);
+}
+
+/// Instalacja z wszystkimi polami.
+fn installation() -> Installation {
+    Installation {
+        chain_id: "aura-1".to_owned(),
+        aura: format!("aura1{}", "q".repeat(58)),
+        fee_granter: format!("mirrorboards1{}", "q".repeat(38)),
+        gas_price: DecCoin {
+            denom: "uaura".to_owned(),
+            amount: "0.025".to_owned(),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_installation_answer_has_a_bound() {
+    let answer = QueryInstallationResponse {
+        installation: installation().into(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    assert_eq!(INSTALLATION_ANSWER_RECORDS, 14);
+    holds::<QueryInstallationResponseView<'static>, InstallationAnswer>(&answer, 7);
+
+    // Cena gazu jest w instalacji raz.
+    let twice = field(1, &[field(4, &[]), field(4, &[])].concat());
+    assert_eq!(
+        wire::count(&twice, &InstallationAnswer::BOUND),
+        Err(Exceeded::Entries {
+            number: 4,
+            most: 1,
+            read: 3,
+        })
+    );
 }
