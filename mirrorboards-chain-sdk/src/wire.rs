@@ -269,7 +269,8 @@ pub struct Answer<V> {
 ///
 /// # Errors
 ///
-/// [`Refusal`]: wywołanie, granica albo dekodowanie.
+/// [`Refusal`]: wywołanie, granica albo dekodowanie; konfiguracja z kodowaniem innym niż proto to
+/// [`Refusal::Call`] bez wywołania.
 #[cfg(feature = "rpc")]
 pub async fn call<T, Req, V, B>(
     transport: &T,
@@ -282,9 +283,15 @@ where
     T: connectrpc::client::ClientTransport,
     <T::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     Req: buffa::Message + connectrpc::codec::JsonSerialize,
-    V: buffa::MessageView<'static>,
+    V: buffa::MessageView<'static> + Send,
+    V::Owned: buffa::Message + connectrpc::codec::JsonDeserialize,
     B: Bounded,
 {
+    if config.codec_format() != connectrpc::CodecFormat::Proto {
+        return Err(Refusal::Call(connectrpc::ConnectError::unimplemented(
+            "a read with a bound takes only proto answers",
+        )));
+    }
     let (headers, raw, _) = connectrpc::client::call_unary::<_, _, Raw<'static>>(
         transport, config, spec, request, options,
     )

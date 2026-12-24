@@ -295,3 +295,128 @@ fn every_string_and_every_number_is_an_entry() {
         );
     }
 }
+
+/// Widok-sonda: zapisuje, że ktoś go zdekodował.
+mod probe {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Czy sonda została zdekodowana.
+    pub static DECODED: AtomicBool = AtomicBool::new(false);
+
+    #[derive(Debug, Default)]
+    pub struct Probe<'a>(core::marker::PhantomData<&'a ()>);
+
+    impl<'a> buffa::MessageView<'a> for Probe<'a> {
+        type Owned = buffa_types::google::protobuf::Empty;
+
+        fn decode_view(_: &'a [u8]) -> Result<Self, buffa::DecodeError> {
+            DECODED.store(true, Ordering::SeqCst);
+            Ok(Self::default())
+        }
+
+        fn decode_view_with_ctx(
+            _: &'a [u8],
+            _: buffa::DecodeContext<'_>,
+        ) -> Result<Self, buffa::DecodeError> {
+            DECODED.store(true, Ordering::SeqCst);
+            Ok(Self::default())
+        }
+
+        fn merge_view_field(
+            &mut self,
+            _: buffa::encoding::Tag,
+            cur: &'a [u8],
+            _: &'a [u8],
+            _: buffa::DecodeContext<'_>,
+        ) -> Result<&'a [u8], buffa::DecodeError> {
+            DECODED.store(true, Ordering::SeqCst);
+            Ok(cur)
+        }
+
+        fn to_owned_message(&self) -> Result<Self::Owned, buffa::DecodeError> {
+            Ok(Self::Owned::default())
+        }
+    }
+
+    /// Czy sonda została zdekodowana od ostatniego pytania.
+    pub fn decoded() -> bool {
+        DECODED.swap(false, Ordering::SeqCst)
+    }
+}
+
+/// Transport, który na każde żądanie odpowiada bajtami `0` w protokole Connect.
+#[derive(Clone)]
+struct Answering(Bytes);
+
+impl connectrpc::client::ClientTransport for Answering {
+    type ResponseBody = connectrpc::client::ClientBody;
+    type Error = std::io::Error;
+
+    fn send(
+        &self,
+        _: connectrpc::http::Request<connectrpc::client::ClientBody>,
+    ) -> connectrpc::client::BoxFuture<
+        'static,
+        Result<connectrpc::http::Response<Self::ResponseBody>, Self::Error>,
+    > {
+        let body = self.0.clone();
+        Box::pin(async move {
+            Ok(connectrpc::http::Response::builder()
+                .status(200)
+                .header("content-type", "application/proto")
+                .body(connectrpc::client::full_body(body))
+                .unwrap())
+        })
+    }
+}
+
+/// Odpowiedź `bytes` przez [`wire::call`] z transportem [`Answering`] i konfiguracją `config`.
+async fn called(bytes: Vec<u8>, config: &connectrpc::client::ClientConfig) -> Result<(), Refusal> {
+    use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::{
+        ABCIQueryRequest, SERVICE_ABCI_QUERY_SPEC,
+    };
+    wire::call::<_, _, probe::Probe<'static>, StoreAnswer>(
+        &Answering(Bytes::from(bytes)),
+        config,
+        SERVICE_ABCI_QUERY_SPEC.with_origin(connectrpc::SpecOrigin::Client),
+        ABCIQueryRequest::default(),
+        connectrpc::client::CallOptions::default(),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Odpowiedź ponad granicę jest odmową, zanim cokolwiek ją zdekoduje: przez [`wire::decode`]
+/// i przez [`wire::call`]; odpowiedź w granicy dekoduje się raz.
+#[tokio::test]
+async fn an_answer_over_its_bound_is_never_decoded() {
+    let config = connectrpc::client::ClientConfig::new("http://node".parse().unwrap())
+        .with_protocol(connectrpc::Protocol::Connect);
+    let over = answer(MAX_DEPTH + 1);
+    let within = answer(MAX_DEPTH);
+    let _ = probe::decoded();
+
+    assert!(matches!(
+        wire::decode::<probe::Probe<'static>, StoreAnswer>(Bytes::from(over.clone())),
+        Err(Refusal::Bound(Exceeded::Entries { number: 1, .. }))
+    ));
+    assert!(!probe::decoded());
+    assert!(matches!(
+        called(over, &config).await,
+        Err(Refusal::Bound(Exceeded::Entries { number: 1, .. }))
+    ));
+    assert!(!probe::decoded());
+
+    wire::decode::<probe::Probe<'static>, StoreAnswer>(Bytes::from(within.clone())).unwrap();
+    assert!(probe::decoded());
+    called(within.clone(), &config).await.unwrap();
+    assert!(probe::decoded());
+
+    // Odczyt z granicą bierze tylko kodowanie proto.
+    let json = config.with_codec_format(connectrpc::CodecFormat::Json);
+    assert!(matches!(
+        called(within, &json).await,
+        Err(Refusal::Call(error)) if error.code == connectrpc::ErrorCode::Unimplemented
+    ));
+    assert!(!probe::decoded());
+}
