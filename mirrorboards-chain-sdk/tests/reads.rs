@@ -6,8 +6,9 @@ use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
     IDENTITY_ANSWER_RECORDS, INSTALLATION_ANSWER_RECORDS, IdentityAnswer, InstallationAnswer,
-    LISTED_RECORDS, MESSAGE_LIMIT, PAGE_OF_INSTALLATIONS_RECORDS, PageOfInstallations,
-    REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
+    LISTED_RECORDS, MESSAGE_LIMIT, NodeInfoAnswer, PAGE_OF_INSTALLATIONS_RECORDS,
+    PageOfInstallations, REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT,
+    TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
@@ -15,6 +16,10 @@ use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{
     ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxMsgData, TxResponse,
 };
 use mirrorboards_chain_sdk::proto::cosmos::base::query::v1beta1::PageResponse;
+use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::__buffa::view::GetNodeInfoResponseView;
+use mirrorboards_chain_sdk::proto::cosmos::base::tendermint::v1beta1::{
+    GetNodeInfoResponse, Module, VersionInfo,
+};
 use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::Coin;
 use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::DecCoin;
 use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
@@ -37,6 +42,9 @@ use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::{
     Installation, QueryInstallationResponse, QueryInstallationsResponse,
 };
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
+use mirrorboards_chain_sdk::proto::tendermint::p2p::{
+    DefaultNodeInfo, DefaultNodeInfoOther, ProtocolVersion,
+};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
 
 /// Rekord pola spoza każdego kształtu (pole 1000, varint 0): 3 bajty.
@@ -518,4 +526,66 @@ fn a_page_of_installations_has_a_bound() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_node_info_answer_has_a_bound() {
+    let answer = |modules: usize| {
+        GetNodeInfoResponse {
+            default_node_info: DefaultNodeInfo {
+                protocol_version: ProtocolVersion {
+                    p2p: 9,
+                    block: 11,
+                    app: 1,
+                    ..Default::default()
+                }
+                .into(),
+                default_node_id: "a".repeat(40),
+                listen_addr: "tcp://0.0.0.0:26656".to_owned(),
+                network: "mirrorboards-1".to_owned(),
+                version: "0.38.17".to_owned(),
+                channels: vec![0x40, 0x20, 0x21, 0x22, 0x23, 0x30, 0x38, 0x60, 0x61, 0x00],
+                moniker: "node".to_owned(),
+                other: DefaultNodeInfoOther {
+                    tx_index: "on".to_owned(),
+                    rpc_address: "tcp://0.0.0.0:26657".to_owned(),
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+            application_version: VersionInfo {
+                name: "mirrorboards".to_owned(),
+                app_name: "mirrorboards-node".to_owned(),
+                version: "0.1.0".to_owned(),
+                git_commit: "a".repeat(40),
+                build_tags: "netgo".to_owned(),
+                go_version: "go version go1.25.5 linux/amd64".to_owned(),
+                build_deps: vec![
+                    Module {
+                        path: "github.com/cosmos/cosmos-sdk".to_owned(),
+                        version: "v0.53.4".to_owned(),
+                        sum: format!("h1:{}=", "a".repeat(43)),
+                        ..Default::default()
+                    };
+                    modules
+                ],
+                cosmos_sdk_version: "v0.53.4".to_owned(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    // Największa uczciwa odpowiedź: moduły kompilacji do limitu bajtów.
+    let one = answer(1).len() - answer(0).len();
+    let modules = (MESSAGE_LIMIT - answer(0).len()) / one;
+    let honest = answer(modules);
+    assert!(honest.len() <= MESSAGE_LIMIT);
+    let records = wire::count(&honest, &NodeInfoAnswer::BOUND).unwrap();
+    assert!(honest.len() > records * 8, "{records}");
+    assert!(records <= LISTED_RECORDS / 2, "{records}");
+    holds::<GetNodeInfoResponseView<'static>, NodeInfoAnswer>(&honest, records);
 }

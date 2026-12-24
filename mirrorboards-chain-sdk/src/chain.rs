@@ -18,8 +18,9 @@ use crate::proto::cosmos::auth::v1beta1::{
 use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
 use crate::proto::cosmos::base::query::v1beta1::PageRequest;
 use crate::proto::cosmos::base::tendermint::v1beta1::{
-    __buffa::view::ABCIQueryResponseView, ABCIQueryRequest, ABCIQueryResponse, GetNodeInfoRequest,
-    SERVICE_ABCI_QUERY_SPEC, ServiceClient as NodeClient,
+    __buffa::view::{ABCIQueryResponseView, GetNodeInfoResponseView},
+    ABCIQueryRequest, ABCIQueryResponse, GetNodeInfoRequest, SERVICE_ABCI_QUERY_SPEC,
+    SERVICE_GET_NODE_INFO_SPEC,
 };
 use crate::proto::cosmos::tx::v1beta1::{
     __buffa::view::{BroadcastTxResponseView, GetTxResponseView, SimulateResponseView},
@@ -66,7 +67,6 @@ impl<T> std::fmt::Debug for Transactions<T> {
 /// `cosmos.base.tendermint.v1beta1` w węźle Mirrorboards i w węźle aury. Odpowiedź o wpis ma
 /// granicę [`StoreAnswer`], sprawdzaną przed dekodowaniem.
 pub struct Node<T> {
-    node: NodeClient<T>,
     transport: T,
     config: ClientConfig,
 }
@@ -563,6 +563,55 @@ impl Bounded for PageOfInstallations {
     const BOUND: Bound = Bound {
         shape: &PAGE_OF_INSTALLATIONS,
         records: PAGE_OF_INSTALLATIONS_RECORDS,
+    };
+}
+
+/// Pola z granicą opisu węzła CometBFT (`DefaultNodeInfo`): wersja protokołu (pole 1) i reszta
+/// (pole 8), każde raz.
+const NODE_INFO: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 8,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Pola z granicą wersji aplikacji (`VersionInfo`): moduły kompilacji (pole 7).
+const VERSION: Shape = Shape::new(&[Field {
+    number: 7,
+    most: LISTED_RECORDS,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Pola z granicą odpowiedzi o węzeł: opis węzła (pole 1) i wersja aplikacji (pole 2), każde
+/// raz.
+const NODE_INFO_ANSWER: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&NODE_INFO),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&VERSION),
+    },
+]);
+
+/// Granica odpowiedzi o węzeł ([`Node::chain_id`]): [`LISTED_RECORDS`], bo modułów kompilacji
+/// protokół nie ogranicza.
+#[derive(Debug)]
+pub struct NodeInfoAnswer;
+
+impl Bounded for NodeInfoAnswer {
+    const BOUND: Bound = Bound {
+        shape: &NODE_INFO_ANSWER,
+        records: LISTED_RECORDS,
     };
 }
 
@@ -1098,11 +1147,7 @@ where
 {
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
-        Self {
-            node: NodeClient::new(transport.clone(), config.clone()),
-            transport,
-            config,
-        }
+        Self { transport, config }
     }
 
     /// Zapytanie ABCI `request` z odpowiedzią w granicy [`StoreAnswer`].
@@ -1121,11 +1166,15 @@ where
     /// skłamać, ale tylko o sobie: odmowa po rozjeździe chroni przed pomyłką adresu, a podpisy
     /// i tak wiążą chain-id.
     pub async fn chain_id(&self) -> Result<String, ChainError> {
-        let response = self
-            .node
-            .get_node_info(GetNodeInfoRequest::default())
-            .await?
-            .into_owned();
+        let response = read::<_, _, GetNodeInfoResponseView<'static>, NodeInfoAnswer>(
+            &self.transport,
+            &self.config,
+            SERVICE_GET_NODE_INFO_SPEC,
+            GetNodeInfoRequest::default(),
+        )
+        .await?
+        .view
+        .to_owned_message();
         let info = response
             .default_node_info
             .into_option()
