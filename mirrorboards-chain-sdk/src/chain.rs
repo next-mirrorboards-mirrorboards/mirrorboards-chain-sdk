@@ -27,8 +27,9 @@ use crate::proto::cosmos::tx::v1beta1::{
     SERVICE_GET_TX_SPEC, SERVICE_SIMULATE_SPEC, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
-    Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
-    QueryRevocationRequest,
+    __buffa::view::{QueryIdentityByNameResponseView, QueryIdentityResponseView},
+    Identity, QUERY_IDENTITY_BY_NAME_SPEC, QUERY_IDENTITY_SPEC, QueryClient as IdentityClient,
+    QueryIdentityByNameRequest, QueryIdentityRequest, QueryRevocationRequest,
 };
 use crate::proto::mirrorboards::installation::v1::{
     Installation, QueryClient as InstallationClient, QueryInstallationRequest,
@@ -42,6 +43,8 @@ pub struct Chain<T> {
     installation: InstallationClient<T>,
     node: Node<T>,
     transactions: Transactions<T>,
+    transport: T,
+    config: ClientConfig,
 }
 
 /// Konta i transakcje łańcucha Cosmos SDK: odczyt konta, symulacja, wysłanie i sprawdzenie,
@@ -437,6 +440,50 @@ impl Bounded for TxData {
     };
 }
 
+/// Pola z granicą wpisu usługi (`Service`): wpis jawny (pole 1) raz; zapieczętowanego (pole 2)
+/// łańcuch nie przyjmuje (`ValidateService` modułu `identity`).
+const SERVICE: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: 0,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Pola z granicą tożsamości (`Identity`): wpis usługi (pole 5) raz.
+const IDENTITY: Shape = Shape::new(&[Field {
+    number: 5,
+    most: 1,
+    kind: Kind::Message(&SERVICE),
+}]);
+
+/// Pola z granicą odpowiedzi o tożsamość, po numerze i po nazwie: tożsamość (pole 1) raz.
+const IDENTITY_ANSWER: Shape = Shape::new(&[Field {
+    number: 1,
+    most: 1,
+    kind: Kind::Message(&IDENTITY),
+}]);
+
+/// Najwięcej rekordów odpowiedzi o tożsamość: odpowiedź ma 1 pole, tożsamość 5, wpis usługi 1,
+/// a wpis jawny 2; granica to dwa razy tyle.
+pub const IDENTITY_ANSWER_RECORDS: usize = 2 * (1 + 5 + 1 + 2);
+
+/// Granica odpowiedzi o tożsamość ([`Chain::identity`], [`Chain::identity_by_number`]).
+#[derive(Debug)]
+pub struct IdentityAnswer;
+
+impl Bounded for IdentityAnswer {
+    const BOUND: Bound = Bound {
+        shape: &IDENTITY_ANSWER,
+        records: IDENTITY_ANSWER_RECORDS,
+    };
+}
+
 /// Wywołanie unarne `spec` przez transport `transport` z odpowiedzią w granicy `B` ([`wire::call`]).
 async fn read<T, Req, V, B>(
     transport: &T,
@@ -553,7 +600,9 @@ where
             identity: IdentityClient::new(transport.clone(), config.clone()),
             installation: InstallationClient::new(transport.clone(), config.clone()),
             node: Node::new(transport.clone(), config.clone()),
-            transactions: Transactions::new(transport, config),
+            transactions: Transactions::new(transport.clone(), config.clone()),
+            transport,
+            config,
         }
     }
 
@@ -568,10 +617,17 @@ where
             number,
             ..Default::default()
         };
-        match self.identity.identity(request).await {
-            Ok(response) => Ok(response.into_owned().identity.into_option()),
-            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
+        match read::<_, _, QueryIdentityResponseView<'static>, IdentityAnswer>(
+            &self.transport,
+            &self.config,
+            QUERY_IDENTITY_SPEC,
+            request,
+        )
+        .await
+        {
+            Ok(answer) => Ok(answer.view.to_owned_message().identity.into_option()),
+            Err(Refusal::Call(error)) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(refusal) => Err(refusal.into()),
         }
     }
 
@@ -581,10 +637,17 @@ where
             name: name.to_owned(),
             ..Default::default()
         };
-        match self.identity.identity_by_name(request).await {
-            Ok(response) => Ok(response.into_owned().identity.into_option()),
-            Err(error) if error.code == ErrorCode::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
+        match read::<_, _, QueryIdentityByNameResponseView<'static>, IdentityAnswer>(
+            &self.transport,
+            &self.config,
+            QUERY_IDENTITY_BY_NAME_SPEC,
+            request,
+        )
+        .await
+        {
+            Ok(answer) => Ok(answer.view.to_owned_message().identity.into_option()),
+            Err(Refusal::Call(error)) if error.code == ErrorCode::NotFound => Ok(None),
+            Err(refusal) => Err(refusal.into()),
         }
     }
 

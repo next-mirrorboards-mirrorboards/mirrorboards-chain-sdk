@@ -5,7 +5,8 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
-    LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
+    IDENTITY_ANSWER_RECORDS, IdentityAnswer, LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer,
+    TX_SIG_LIMIT, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
@@ -19,6 +20,12 @@ use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
 use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{
     AuthInfo, BroadcastTxResponse, Fee, GetTxResponse, ModeInfo, SignerInfo, SimulateResponse, Tx,
     TxBody, mode_info,
+};
+use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::__buffa::view::{
+    QueryIdentityByNameResponseView, QueryIdentityResponseView,
+};
+use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
+    Identity, PublicService, QueryIdentityResponse, Service,
 };
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
@@ -382,6 +389,46 @@ fn a_transaction_answer_and_its_data_have_bounds() {
         Err(Exceeded::Records {
             most: LISTED_RECORDS,
             read: LISTED_RECORDS + 1,
+        })
+    );
+}
+
+#[test]
+fn an_identity_answer_has_a_bound() {
+    let answer = QueryIdentityResponse {
+        identity: Identity {
+            number: u64::MAX,
+            name: "n".repeat(64),
+            owner: u64::MAX,
+            key: vec![7; 33],
+            service: Service {
+                entry: PublicService {
+                    installation: "aura-1".to_owned(),
+                    r#type: "kbs".to_owned(),
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    assert_eq!(IDENTITY_ANSWER_RECORDS, 18);
+    holds::<QueryIdentityResponseView<'static>, IdentityAnswer>(&answer, 9);
+    holds::<QueryIdentityByNameResponseView<'static>, IdentityAnswer>(&answer, 9);
+
+    // Wpisu zapieczętowanego łańcuch nie przyjmuje.
+    let sealed = field(1, &field(5, &field(2, &[])));
+    assert_eq!(
+        wire::count(&sealed, &IdentityAnswer::BOUND),
+        Err(Exceeded::Entries {
+            number: 2,
+            most: 0,
+            read: 3,
         })
     );
 }
