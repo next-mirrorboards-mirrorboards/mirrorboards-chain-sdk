@@ -17,6 +17,14 @@ use crate::proto::mirrorboards::installation::v1::Installation;
 use crate::services;
 use crate::tx;
 
+/// Nazwa magazynu modułu spisu instalacji w magazynie łańcucha. Dowód wskazuje wpis po nazwie
+/// magazynu i kluczu, więc oba są częścią protokołu.
+pub const STORE_KEY: &str = "installation";
+
+/// Klucz parametrów spisu (`Params`, z numerem operatora sieci) w magazynie [`STORE_KEY`]: to samo
+/// co `collections.NewPrefix(1)` w keeperze modułu.
+pub const PARAMS_KEY: [u8; 1] = [1];
+
 /// Przedrostek adresów kont aury.
 pub const AURA_PREFIX: &str = "akash";
 

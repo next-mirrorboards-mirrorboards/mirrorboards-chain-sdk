@@ -50,7 +50,10 @@ bez ścieżki, zapytania, fragmentu i userinfo, cały najwyżej 256 bajtów; hos
 małymi literami (etykiety od 1 do 63 znaków, ostatnia nie z samych cyfr) albo IPv4 bez zer
 wiodących; port od 1 do 65535 bez zer wiodących. Go: `installation.IsEndpoint` i `installationv1.ValidateInstallation`,
 Rust: `installation::is_installation`; wektory: `testdata/installation/vectors.json`.
-`Chain::installation` i `Chain::installations` czytają spis.
+`Chain::installation` i `Chain::installations` czytają spis. Parametry spisu (`Params`, z numerem
+tożsamości operatora sieci `operator`) leżą w magazynie `installation` pod kluczem `0x01`
+(`collections.NewPrefix(1)` w keeperze modułu); w Rust `installation::STORE_KEY`
+i `installation::PARAMS_KEY`, którymi klient czyta je z dowodem.
 
 ## Delegacje
 
