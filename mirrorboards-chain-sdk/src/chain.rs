@@ -13,7 +13,7 @@ use connectrpc::{ConnectError, ErrorCode};
 use crate::delegation::Revocation;
 use crate::proof::{self, Op, Proven};
 use crate::proto::cosmos::auth::v1beta1::{
-    BaseAccount, QueryAccountRequest, QueryClient as AuthClient,
+    __buffa::view::QueryAccountResponseView, BaseAccount, QUERY_ACCOUNT_SPEC, QueryAccountRequest,
 };
 use crate::proto::cosmos::base::abci::v1beta1::{TxMsgData, TxResponse};
 use crate::proto::cosmos::base::query::v1beta1::PageRequest;
@@ -46,8 +46,9 @@ pub struct Chain<T> {
 /// czy transakcja weszła do bloku. Te same usługi `cosmos.auth.v1beta1` i `cosmos.tx.v1beta1`
 /// w węźle Mirrorboards i w węźle aury.
 pub struct Transactions<T> {
-    auth: AuthClient<T>,
     tx: ServiceClient<T>,
+    transport: T,
+    config: ClientConfig,
 }
 
 impl<T> std::fmt::Debug for Transactions<T> {
@@ -94,6 +95,75 @@ impl Bounded for StoreAnswer {
         shape: &STORE_ANSWER,
         records: STORE_ANSWER_RECORDS,
     };
+}
+
+/// Pola z granicą odpowiedzi o konto: konto (`Any`, pole 1) raz.
+const ACCOUNT_ANSWER: Shape = Shape::new(&[Field {
+    number: 1,
+    most: 1,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Najwięcej rekordów odpowiedzi o konto: odpowiedź ma 1 pole, a `Any` 2; granica to dwa razy
+/// tyle.
+pub const ACCOUNT_ANSWER_RECORDS: usize = 2 * (1 + 2);
+
+/// Granica odpowiedzi o konto ([`Transactions::account`]).
+#[derive(Debug)]
+pub struct AccountAnswer;
+
+impl Bounded for AccountAnswer {
+    const BOUND: Bound = Bound {
+        shape: &ACCOUNT_ANSWER,
+        records: ACCOUNT_ANSWER_RECORDS,
+    };
+}
+
+/// Pola z granicą `BaseAccount`: klucz publiczny (`Any`, pole 2) raz.
+const BASE_ACCOUNT: Shape = Shape::new(&[Field {
+    number: 2,
+    most: 1,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Najwięcej rekordów `BaseAccount`: konto ma 4 pola, a klucz w `Any` 2; granica to dwa razy
+/// tyle.
+pub const BASE_ACCOUNT_RECORDS: usize = 2 * (4 + 2);
+
+/// Granica `BaseAccount` z odpowiedzi o konto, sprawdzana przed jego dekodowaniem.
+#[derive(Debug)]
+pub struct BaseAccountEntry;
+
+impl Bounded for BaseAccountEntry {
+    const BOUND: Bound = Bound {
+        shape: &BASE_ACCOUNT,
+        records: BASE_ACCOUNT_RECORDS,
+    };
+}
+
+/// Wywołanie unarne `spec` przez transport `transport` z odpowiedzią w granicy `B` ([`wire::call`]).
+async fn read<T, Req, V, B>(
+    transport: &T,
+    config: &ClientConfig,
+    spec: connectrpc::Spec,
+    request: Req,
+) -> Result<wire::Answer<V>, Refusal>
+where
+    T: ClientTransport,
+    <T::ResponseBody as http_body::Body>::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    Req: buffa::Message + connectrpc::codec::JsonSerialize,
+    V: buffa::MessageView<'static> + Send,
+    V::Owned: buffa::Message + connectrpc::codec::JsonDeserialize,
+    B: Bounded,
+{
+    wire::call::<T, Req, V, B>(
+        transport,
+        config,
+        spec.with_origin(connectrpc::SpecOrigin::Client),
+        request,
+        CallOptions::default(),
+    )
+    .await
 }
 
 impl<T> std::fmt::Debug for Node<T> {
@@ -311,8 +381,9 @@ where
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
         Self {
-            auth: AuthClient::new(transport.clone(), config.clone()),
-            tx: ServiceClient::new(transport, config),
+            tx: ServiceClient::new(transport.clone(), config.clone()),
+            transport,
+            config,
         }
     }
 
@@ -322,12 +393,20 @@ where
             address: address.to_owned(),
             ..Default::default()
         };
-        let (headers, response, _) = match self.auth.account(request).await {
-            Ok(response) => response.into_owned_parts(),
-            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let answer = match read::<_, _, QueryAccountResponseView<'static>, AccountAnswer>(
+            &self.transport,
+            &self.config,
+            QUERY_ACCOUNT_SPEC,
+            request,
+        )
+        .await
+        {
+            Ok(answer) => answer,
+            Err(Refusal::Call(error)) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(refusal) => return Err(refusal.into()),
         };
-        let height = headers
+        let height = answer
+            .headers
             .get(BLOCK_HEIGHT_HEADER)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<u64>().ok())
@@ -335,6 +414,7 @@ where
                 "an account answer without the height of its state",
             ))?;
 
+        let response = answer.view.to_owned_message();
         let any = response.account.as_option().ok_or(ChainError::Unreadable(
             "an account answer without an account",
         ))?;
@@ -344,6 +424,7 @@ where
             ));
         }
 
+        wire::count(&any.value, &BaseAccountEntry::BOUND).map_err(ChainError::Bound)?;
         let account = BaseAccount::decode_from_slice(&any.value)
             .map_err(|_| ChainError::Unreadable("a BaseAccount that does not decode"))?;
 
@@ -543,12 +624,11 @@ where
 
     /// Zapytanie ABCI `request` z odpowiedzią w granicy [`StoreAnswer`].
     async fn stored(&self, request: ABCIQueryRequest) -> Result<ABCIQueryResponse, ChainError> {
-        let answer = wire::call::<_, _, ABCIQueryResponseView<'static>, StoreAnswer>(
+        let answer = read::<_, _, ABCIQueryResponseView<'static>, StoreAnswer>(
             &self.transport,
             &self.config,
-            SERVICE_ABCI_QUERY_SPEC.with_origin(connectrpc::SpecOrigin::Client),
+            SERVICE_ABCI_QUERY_SPEC,
             request,
-            CallOptions::default(),
         )
         .await?;
         Ok(answer.view.to_owned_message())
