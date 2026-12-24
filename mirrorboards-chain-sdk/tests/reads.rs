@@ -3,12 +3,13 @@
 
 use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
+use connectrpc::client::{BoxFuture, ClientBody, ClientConfig, ClientTransport, full_body};
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
-    IDENTITY_ANSWER_RECORDS, INSTALLATION_ANSWER_RECORDS, IdentityAnswer, InstallationAnswer,
-    LISTED_RECORDS, MESSAGE_LIMIT, NodeInfoAnswer, PAGE_OF_INSTALLATIONS_RECORDS,
-    PageOfInstallations, REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT,
-    TxAnswer, TxData,
+    Chain, ChainError, IDENTITY_ANSWER_RECORDS, INSTALLATION_ANSWER_RECORDS, IdentityAnswer,
+    InstallationAnswer, LISTED_RECORDS, MESSAGE_LIMIT, Node, NodeInfoAnswer,
+    PAGE_OF_INSTALLATIONS_RECORDS, PageOfInstallations, REVOCATION_ANSWER_RECORDS,
+    RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT, Transactions, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
@@ -588,4 +589,124 @@ fn a_node_info_answer_has_a_bound() {
     assert!(honest.len() > records * 8, "{records}");
     assert!(records <= LISTED_RECORDS / 2, "{records}");
     holds::<GetNodeInfoResponseView<'static>, NodeInfoAnswer>(&honest, records);
+}
+
+/// Transport, który na każde żądanie odpowiada bajtami `0` w protokole Connect.
+#[derive(Clone)]
+struct Answering(Vec<u8>);
+
+impl ClientTransport for Answering {
+    type ResponseBody = ClientBody;
+    type Error = std::io::Error;
+
+    fn send(
+        &self,
+        _: connectrpc::http::Request<ClientBody>,
+    ) -> BoxFuture<'static, Result<connectrpc::http::Response<ClientBody>, Self::Error>> {
+        let body = self.0.clone();
+        Box::pin(async move {
+            Ok(connectrpc::http::Response::builder()
+                .status(200)
+                .header("content-type", "application/proto")
+                .header("x-cosmos-block-height", "42")
+                .body(full_body(body.into()))
+                .unwrap())
+        })
+    }
+}
+
+fn answering(answer: Vec<u8>) -> (Answering, ClientConfig) {
+    let config = ClientConfig::new("http://node:9090".parse().unwrap());
+    (Answering(answer), config)
+}
+
+/// Każdy odczyt klienta ma swoją granicę: odpowiedź z rekordem ponad nią to nazwana odmowa.
+#[tokio::test]
+async fn every_read_refuses_an_answer_over_its_bound() {
+    fn refused<T: std::fmt::Debug>(read: &str, answer: Result<T, ChainError>, most: usize) {
+        let expected = Exceeded::Records {
+            most,
+            read: most + 1,
+        };
+        match answer {
+            Err(ChainError::Bound(exceeded)) if exceeded == expected => {}
+            other => panic!("{read}: {other:?}"),
+        }
+    }
+    let over = |most: usize| answering(UNKNOWN.repeat(most + 1));
+    let chain = |most| {
+        let (transport, config) = over(most);
+        Chain::new(transport, config)
+    };
+    let transactions = |most| {
+        let (transport, config) = over(most);
+        Transactions::new(transport, config)
+    };
+    let hash = "00".repeat(32);
+
+    // Granice bez kształtu do policzenia w teście: liczby wprost.
+    assert_eq!((LISTED_RECORDS, TX_SIG_LIMIT), (16_384, 7));
+
+    let most = ACCOUNT_ANSWER_RECORDS;
+    refused("account", chain(most).account("a").await, most);
+    let most = IDENTITY_ANSWER_RECORDS;
+    refused("number", chain(most).identity_by_number(7).await, most);
+    refused("name", chain(most).identity("a").await, most);
+    let most = REVOCATION_ANSWER_RECORDS;
+    refused(
+        "revocation",
+        chain(most).revocation(7, &[2; 33]).await,
+        most,
+    );
+    let most = INSTALLATION_ANSWER_RECORDS;
+    refused("installation", chain(most).installation("a").await, most);
+    let most = PAGE_OF_INSTALLATIONS_RECORDS;
+    refused("installations", chain(most).installations().await, most);
+    let most = LISTED_RECORDS;
+    refused("simulate", transactions(most).simulate(vec![1]).await, most);
+    refused(
+        "broadcast",
+        transactions(most).broadcast(vec![1]).await,
+        most,
+    );
+    refused("included", transactions(most).included(&hash).await, most);
+    let (transport, config) = over(most);
+    refused("node", Node::new(transport, config).chain_id().await, most);
+
+    // Bajty w odpowiedzi, które klient dekoduje osobno, mają własną granicę.
+    let most = BASE_ACCOUNT_RECORDS;
+    let account = QueryAccountResponse {
+        account: Any {
+            type_url: "/cosmos.auth.v1beta1.BaseAccount".to_owned(),
+            value: UNKNOWN.repeat(most + 1).into(),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let (transport, config) = answering(account.encode_to_vec());
+    let answer = Transactions::new(transport, config).account("a").await;
+    refused("base account", answer, most);
+
+    let most = LISTED_RECORDS;
+    let included = GetTxResponse {
+        tx_response: TxResponse {
+            height: 7,
+            txhash: mirrorboards_chain_sdk::tx::hash(b"tx"),
+            data: hex::encode(UNKNOWN.repeat(most + 1)),
+            tx: Any {
+                type_url: "/cosmos.tx.v1beta1.Tx".to_owned(),
+                value: b"tx".to_vec().into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let (transport, config) = answering(included.encode_to_vec());
+    let hash = mirrorboards_chain_sdk::tx::hash(b"tx");
+    let answer = Transactions::new(transport, config).included(&hash).await;
+    refused("transaction data", answer, most);
 }
