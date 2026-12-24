@@ -376,6 +376,59 @@ pub fn claimed_identity(delegation: &[u8]) -> Result<u64, DelegationError> {
     Ok(content.identity)
 }
 
+/// Treść delegacji usługi, odczytana bez sprawdzenia podpisu: NIEZAUFANA. Nie autoryzuje niczego;
+/// porównuje ją ze swoim miejscem ten, kto delegację tylko przenosi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimedService {
+    /// Chain-id łańcucha Mirrorboards.
+    pub chain_id: String,
+    /// Numer tożsamości usługi.
+    pub identity: u64,
+    /// Klucz, który dostał delegację.
+    pub key: Vec<u8>,
+    /// Chain-id aury.
+    pub installation: String,
+    lease: String,
+    place: String,
+}
+
+impl ClaimedService {
+    /// Miejsce, w którym usługa ma działać.
+    pub fn at(&self) -> At<'_> {
+        At::of(&self.lease, &self.place).expect("the content of a service names one place")
+    }
+}
+
+/// Treść delegacji usługi bez sprawdzenia podpisu ([`ClaimedService`]). Koperta, treść, rodzaj, klucz
+/// i pola mają te same reguły co w [`verify`].
+pub fn claimed_service(delegation: &[u8]) -> Result<ClaimedService, DelegationError> {
+    let identity = claimed_identity(delegation)?;
+    let delegation =
+        Delegation::decode_from_slice(delegation).map_err(|_| DelegationError::Decode)?;
+    let content = strict_content(&delegation.content)?;
+    if content.kind.as_known() != Some(DelegationKind::DELEGATION_KIND_SERVICE) {
+        return Err(DelegationError::Kind);
+    }
+    if !is_key(&content.key) {
+        return Err(DelegationError::Key);
+    }
+    let chain_id = content.chain_id.clone();
+    let UnboundService {
+        key,
+        installation,
+        lease,
+        place,
+    } = service_content(content)?;
+    Ok(ClaimedService {
+        chain_id,
+        identity,
+        key,
+        installation,
+        lease,
+        place,
+    })
+}
+
 /// Podpisuje treść kluczem tożsamości (RFC 6979, niskie s) i zwraca bajty delegacji.
 pub fn sign(content: &DelegationContent, private_key: &[u8]) -> Result<Vec<u8>, SignError> {
     // `from_slice` dopełnia krótsze klucze zerami; klucz ma mieć dokładnie 32 bajty.

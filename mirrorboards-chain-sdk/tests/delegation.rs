@@ -231,6 +231,60 @@ fn claims_follow_the_vectors() {
     }
 }
 
+/// Treść usługi czyta się bez podpisu, ale z tymi samymi regułami: klient, zepsuta treść i zły zakres
+/// nie są treścią usługi.
+#[test]
+fn the_content_of_a_service_is_read_without_its_signature() {
+    let vectors = vectors();
+    let (mut services, mut refused) = (0, Vec::new());
+    for case in &vectors.cases {
+        let bytes = hex::decode(&case.delegation).unwrap();
+        let got = delegation::claimed_service(&bytes);
+        match &case.result {
+            Outcome::Service { key, lease, place } => {
+                let claimed = got.unwrap_or_else(|error| panic!("{}: {error}", case.name));
+                assert_eq!(hex::encode(&claimed.key), *key, "{}", case.name);
+                assert_eq!(claimed.chain_id, vectors.chain_id, "{}", case.name);
+                assert_eq!(claimed.identity, vectors.issuer.identity, "{}", case.name);
+                assert_eq!(
+                    claimed.at().fields(),
+                    (lease.as_str(), place.as_str()),
+                    "{}",
+                    case.name
+                );
+                let bound = case.bound.as_ref().unwrap();
+                assert_eq!(claimed.installation, bound.installation, "{}", case.name);
+                services += 1;
+
+                // Ostatni bajt to podpis: treść czyta się tak samo.
+                let mut other = bytes.clone();
+                *other.last_mut().unwrap() ^= 1;
+                assert_eq!(delegation::claimed_service(&other), Ok(claimed));
+            }
+            Outcome::Client { .. } => {
+                assert_eq!(got, Err(DelegationError::Kind), "{}", case.name);
+            }
+            Outcome::Refused { error } => {
+                if ["decode", "key", "scope"].contains(&error.as_str()) {
+                    let got = got.map_err(error_name);
+                    // Klient z tą samą wadą jest najpierw klientem.
+                    if got != Err("kind") {
+                        assert_eq!(got.as_ref().err(), Some(&error.as_str()), "{}", case.name);
+                        refused.push(error.as_str());
+                    }
+                }
+            }
+        }
+    }
+    assert!(services > 1);
+    for error in ["decode", "key", "scope"] {
+        assert!(
+            refused.contains(&error),
+            "no case of a service with {error}"
+        );
+    }
+}
+
 #[test]
 fn signing_gives_the_bytes_of_the_generator() {
     let vectors = vectors();
