@@ -34,14 +34,14 @@ use crate::proto::mirrorboards::identity::v1::{
     QueryIdentityByNameRequest, QueryIdentityRequest, QueryRevocationRequest,
 };
 use crate::proto::mirrorboards::installation::v1::{
-    __buffa::view::QueryInstallationResponseView, Installation, QUERY_INSTALLATION_SPEC,
-    QueryClient as InstallationClient, QueryInstallationRequest, QueryInstallationsRequest,
+    __buffa::view::{QueryInstallationResponseView, QueryInstallationsResponseView},
+    Installation, QUERY_INSTALLATION_SPEC, QUERY_INSTALLATIONS_SPEC, QueryInstallationRequest,
+    QueryInstallationsRequest,
 };
 use crate::wire::{self, Bound, Bounded, Exceeded, FLAT, Field, Kind, Refusal, Shape};
 
 /// Klient węzła łańcucha Mirrorboards.
 pub struct Chain<T> {
-    installation: InstallationClient<T>,
     node: Node<T>,
     transactions: Transactions<T>,
     transport: T,
@@ -531,6 +531,41 @@ impl Bounded for InstallationAnswer {
     };
 }
 
+/// Pola z granicą strony spisu instalacji: najwyżej [`INSTALLATIONS_PER_PAGE`] instalacji
+/// (pole 1) i raz strona (pole 2).
+const PAGE_OF_INSTALLATIONS: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: MOST_INSTALLATIONS,
+        kind: Kind::Message(&INSTALLATION),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// [`INSTALLATIONS_PER_PAGE`] jako `usize`.
+#[allow(clippy::cast_possible_truncation)]
+const MOST_INSTALLATIONS: usize = INSTALLATIONS_PER_PAGE as usize;
+
+/// Najwięcej rekordów strony spisu instalacji: najwyżej [`INSTALLATIONS_PER_PAGE`] instalacji
+/// z wpisami i 3 rekordy strony; granica to dwa razy tyle.
+pub const PAGE_OF_INSTALLATIONS_RECORDS: usize =
+    2 * (MOST_INSTALLATIONS * INSTALLATION_RECORDS + 3);
+
+/// Granica strony spisu instalacji ([`Chain::installations`]).
+#[derive(Debug)]
+pub struct PageOfInstallations;
+
+impl Bounded for PageOfInstallations {
+    const BOUND: Bound = Bound {
+        shape: &PAGE_OF_INSTALLATIONS,
+        records: PAGE_OF_INSTALLATIONS_RECORDS,
+    };
+}
+
 /// Wywołanie unarne `spec` przez transport `transport` z odpowiedzią w granicy `B` ([`wire::call`]).
 async fn read<T, Req, V, B>(
     transport: &T,
@@ -644,7 +679,6 @@ where
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
         Self {
-            installation: InstallationClient::new(transport.clone(), config.clone()),
             node: Node::new(transport.clone(), config.clone()),
             transactions: Transactions::new(transport.clone(), config.clone()),
             transport,
@@ -756,7 +790,16 @@ where
                 .into(),
                 ..Default::default()
             };
-            let response = self.installation.installations(request).await?.into_owned();
+            let response =
+                read::<_, _, QueryInstallationsResponseView<'static>, PageOfInstallations>(
+                    &self.transport,
+                    &self.config,
+                    QUERY_INSTALLATIONS_SPEC,
+                    request,
+                )
+                .await?
+                .view
+                .to_owned_message();
             installations.extend(response.installations);
             key = response
                 .pagination

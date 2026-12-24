@@ -6,14 +6,15 @@ use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
     IDENTITY_ANSWER_RECORDS, INSTALLATION_ANSWER_RECORDS, IdentityAnswer, InstallationAnswer,
-    LISTED_RECORDS, MESSAGE_LIMIT, REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer,
-    TX_SIG_LIMIT, TxAnswer, TxData,
+    LISTED_RECORDS, MESSAGE_LIMIT, PAGE_OF_INSTALLATIONS_RECORDS, PageOfInstallations,
+    REVOCATION_ANSWER_RECORDS, RevocationAnswer, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
 use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{
     ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxMsgData, TxResponse,
 };
+use mirrorboards_chain_sdk::proto::cosmos::base::query::v1beta1::PageResponse;
 use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::Coin;
 use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::DecCoin;
 use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
@@ -29,9 +30,11 @@ use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::__buffa::view::{
 use mirrorboards_chain_sdk::proto::mirrorboards::identity::v1::{
     Identity, PublicService, QueryIdentityResponse, QueryRevocationResponse, Service,
 };
-use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::__buffa::view::QueryInstallationResponseView;
+use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::__buffa::view::{
+    QueryInstallationResponseView, QueryInstallationsResponseView,
+};
 use mirrorboards_chain_sdk::proto::mirrorboards::installation::v1::{
-    Installation, QueryInstallationResponse,
+    Installation, QueryInstallationResponse, QueryInstallationsResponse,
 };
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
@@ -486,4 +489,33 @@ fn an_installation_answer_has_a_bound() {
             read: 3,
         })
     );
+}
+
+#[test]
+fn a_page_of_installations_has_a_bound() {
+    let page = |installations: usize| {
+        QueryInstallationsResponse {
+            installations: vec![installation(); installations],
+            pagination: PageResponse {
+                next_key: vec![7; 64],
+                total: u64::MAX,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    let honest = page(100);
+    assert!(honest.len() <= MESSAGE_LIMIT);
+    assert_eq!(PAGE_OF_INSTALLATIONS_RECORDS, 1406);
+    holds::<QueryInstallationsResponseView<'static>, PageOfInstallations>(&honest, 703);
+    assert!(matches!(
+        wire::count(&page(101), &PageOfInstallations::BOUND),
+        Err(Exceeded::Entries {
+            number: 1,
+            most: 100,
+            ..
+        })
+    ));
 }
