@@ -13,7 +13,7 @@ use korea::envelope::{Envelope, Variables};
 use korea::server::{Server, ServerEnvelope};
 use mirrorboards_chain_sdk::chain::{
     Account, BLOCK_HEIGHT_HEADER, Chain, ChainError, INSTALLATIONS_PER_PAGE,
-    MAX_INSTALLATION_PAGES, MESSAGE_LIMIT,
+    MAX_INSTALLATION_PAGES, MESSAGE_LIMIT, node_config,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{
     AddressBytesToStringRequest, AddressBytesToStringResponse, AddressStringToBytesRequest,
@@ -267,9 +267,34 @@ async fn an_included_transaction_has_the_bytes_of_its_hash() {
 }
 
 /// Atrapa zapytań kont: `account` odpowiada kontem 7 z sekwencją 3, z nagłówkiem wysokości
-/// `height` albo bez niego.
+/// `height` albo bez niego i z kluczem publicznym długości `key`.
 struct FakeAccounts {
     height: Option<&'static str>,
+    key: usize,
+}
+
+impl FakeAccounts {
+    fn answer(&self) -> QueryAccountResponse {
+        let account = BaseAccount {
+            pub_key: Any {
+                value: vec![7; self.key].into(),
+                ..Default::default()
+            }
+            .into(),
+            account_number: 7,
+            sequence: 3,
+            ..Default::default()
+        };
+        QueryAccountResponse {
+            account: Any {
+                type_url: "/cosmos.auth.v1beta1.BaseAccount".to_owned(),
+                value: account.encode_to_vec().into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+    }
 }
 
 #[allow(refining_impl_trait)]
@@ -291,21 +316,7 @@ impl AuthQuery for FakeAccounts {
         _: RequestContext,
         _: ServiceRequest<'_, QueryAccountRequest>,
     ) -> ServiceResult<QueryAccountResponse> {
-        let account = BaseAccount {
-            account_number: 7,
-            sequence: 3,
-            ..Default::default()
-        };
-        let response: connectrpc::Response<QueryAccountResponse> = QueryAccountResponse {
-            account: Any {
-                type_url: "/cosmos.auth.v1beta1.BaseAccount".to_owned(),
-                value: account.encode_to_vec().into(),
-                ..Default::default()
-            }
-            .into(),
-            ..Default::default()
-        }
-        .into();
+        let response: connectrpc::Response<QueryAccountResponse> = self.answer().into();
         Ok(match self.height {
             Some(height) => response.with_header(BLOCK_HEIGHT_HEADER, height),
             None => response,
@@ -331,7 +342,7 @@ async fn an_account_carries_the_height_of_its_state() {
         let server = Server::bind(&envelope).await.unwrap();
         let uri: http::Uri = format!("http://{}", server.local_addr()).parse().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let router = Arc::new(FakeAccounts { height }).register(connectrpc::Router::new());
+        let router = Arc::new(FakeAccounts { height, key: 33 }).register(connectrpc::Router::new());
         let served = tokio::spawn(server.serve(router, &[], async move {
             let _ = stopped.await;
         }));
@@ -357,6 +368,57 @@ async fn an_account_carries_the_height_of_its_state() {
                 assert!(text.contains("the height of its state"), "{text}");
             }
             (other, _) => panic!("{height:?}: {other:?}"),
+        }
+
+        stop.send(()).unwrap();
+        served.await.unwrap().unwrap();
+    }
+}
+
+/// Odpowiedź węzła długości dokładnie [`MESSAGE_LIMIT`] przechodzi, a o bajt dłuższa to nazwany
+/// błąd wywołania.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_of_the_limit_passes_and_one_byte_more_is_refused() {
+    // Długości pól mają po trzy bajty przy każdym takim kluczu, więc bajt klucza to bajt odpowiedzi.
+    let answer = |key| FakeAccounts {
+        height: Some("42"),
+        key,
+    };
+    let key = MESSAGE_LIMIT / 2;
+    let largest = key + MESSAGE_LIMIT - answer(key).answer().encode_to_vec().len();
+
+    for (key, bytes) in [(largest, MESSAGE_LIMIT), (largest + 1, MESSAGE_LIMIT + 1)] {
+        let node = answer(key);
+        assert_eq!(node.answer().encode_to_vec().len(), bytes);
+
+        let envelope = ServerEnvelope::read(&Variables::from_pairs([
+            ("KOREA_SERVER_LISTEN", "127.0.0.1:0"),
+            ("KOREA_SERVER_SHUTDOWN_NOTICE", "50ms"),
+        ]))
+        .unwrap();
+        let server = Server::bind(&envelope).await.unwrap();
+        let uri: http::Uri = format!("http://{}", server.local_addr()).parse().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let router = Arc::new(node).register(connectrpc::Router::new());
+        let served = tokio::spawn(server.serve(router, &[], async move {
+            let _ = stopped.await;
+        }));
+        let connection = Http2Connection::connect_plaintext(uri.clone())
+            .await
+            .unwrap()
+            .shared(4);
+        let chain = Chain::new(connection, node_config(uri, MESSAGE_LIMIT));
+
+        match chain.account("mirrorboards1").await {
+            Ok(Some(account)) if bytes == MESSAGE_LIMIT => assert_eq!(account.number, 7),
+            Err(ChainError::Call(error)) if bytes > MESSAGE_LIMIT => {
+                let text = error.to_string();
+                assert!(
+                    text.contains(&format!("exceeds limit {MESSAGE_LIMIT}")),
+                    "{text}"
+                );
+            }
+            other => panic!("{bytes} bytes: {other:?}"),
         }
 
         stop.send(()).unwrap();
