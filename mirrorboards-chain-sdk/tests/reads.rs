@@ -5,17 +5,21 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
     ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
-    LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer,
+    LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer, TX_SIG_LIMIT, TxAnswer, TxData,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
 use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{
-    ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxResponse,
+    ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxMsgData, TxResponse,
 };
+use mirrorboards_chain_sdk::proto::cosmos::base::v1beta1::Coin;
 use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
-    BroadcastTxResponseView, SimulateResponseView,
+    BroadcastTxResponseView, GetTxResponseView, SimulateResponseView,
 };
-use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{BroadcastTxResponse, SimulateResponse};
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{
+    AuthInfo, BroadcastTxResponse, Fee, GetTxResponse, ModeInfo, SignerInfo, SimulateResponse, Tx,
+    TxBody, mode_info,
+};
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
 
@@ -258,6 +262,126 @@ fn a_broadcast_answer_has_a_bound() {
             number: 11,
             most: 1,
             read: 3,
+        })
+    );
+}
+
+/// Transakcja z wiadomością, opłatą i [`TX_SIG_LIMIT`] podpisującymi z podpisami.
+fn tx() -> Tx {
+    let any = |type_url: &str, value: Vec<u8>| Any {
+        type_url: type_url.to_owned(),
+        value: value.into(),
+        ..Default::default()
+    };
+    Tx {
+        body: TxBody {
+            messages: vec![any(
+                "/mirrorboards.identity.v1.MsgCreateIdentity",
+                vec![7; 120],
+            )],
+            memo: "x".to_owned(),
+            timeout_height: u64::MAX,
+            ..Default::default()
+        }
+        .into(),
+        auth_info: AuthInfo {
+            signer_infos: vec![
+                SignerInfo {
+                    public_key: any("/cosmos.crypto.secp256k1.PubKey", vec![7; 35]).into(),
+                    mode_info: ModeInfo {
+                        sum: mode_info::Single::default().into(),
+                        ..Default::default()
+                    }
+                    .into(),
+                    sequence: u64::MAX,
+                    ..Default::default()
+                };
+                TX_SIG_LIMIT
+            ],
+            fee: Fee {
+                amount: vec![Coin {
+                    denom: "umb".to_owned(),
+                    amount: "1000".to_owned(),
+                    ..Default::default()
+                }],
+                gas_limit: u64::MAX,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into(),
+        signatures: vec![vec![7; 64]; TX_SIG_LIMIT],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_transaction_answer_and_its_data_have_bounds() {
+    let tx = tx();
+    let bytes = tx.encode_to_vec();
+    let answer = |events: usize| {
+        GetTxResponse {
+            tx: tx.clone().into(),
+            tx_response: tx_response(
+                events,
+                Some(Any {
+                    type_url: "/cosmos.tx.v1beta1.Tx".to_owned(),
+                    value: bytes.clone().into(),
+                    ..Default::default()
+                }),
+            )
+            .into(),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    let one = answer(1).len() - answer(0).len();
+    let events = (MESSAGE_LIMIT - answer(0).len()) / one;
+    let honest = answer(events);
+    assert!(honest.len() <= MESSAGE_LIMIT);
+    let records = wire::count(&honest, &TxAnswer::BOUND).unwrap();
+    assert!(honest.len() > records * 8, "{records}");
+    assert!(records <= LISTED_RECORDS / 2, "{records}");
+    holds::<GetTxResponseView<'static>, TxAnswer>(&honest, records);
+
+    // Podpisujących i podpisów najwyżej `TX_SIG_LIMIT`, wielopodpis jednego poziomu.
+    let signer = field(1, &field(2, &field(1, &[])));
+    let multi = |inner: &[u8]| field(1, &field(2, &field(2, &field(2, inner))));
+    for (more, number, most) in [
+        (field(2, &signer.repeat(TX_SIG_LIMIT + 1)), 1, TX_SIG_LIMIT),
+        (field(3, &[]).repeat(TX_SIG_LIMIT + 1), 3, TX_SIG_LIMIT),
+        (field(2, &multi(&field(2, &[]))), 2, 0),
+    ] {
+        assert!(
+            matches!(
+                wire::count(&field(1, &more), &TxAnswer::BOUND),
+                Err(Exceeded::Entries { number: n, most: m, .. }) if n == number && m == most
+            ),
+            "{number}"
+        );
+    }
+    assert!(
+        wire::count(
+            &field(1, &field(2, &multi(&field(1, &[])))),
+            &TxAnswer::BOUND
+        )
+        .is_ok()
+    );
+
+    // Dane wiadomości: odpowiedzi do granicy przechodzą, rekord więcej nie.
+    let data = TxMsgData {
+        msg_responses: vec![Any::default(); LISTED_RECORDS],
+        ..Default::default()
+    }
+    .encode_to_vec();
+    assert_eq!(wire::count(&data, &TxData::BOUND), Ok(LISTED_RECORDS));
+    let over = [data, field(2, &[])].concat();
+    assert_eq!(
+        wire::count(&over, &TxData::BOUND),
+        Err(Exceeded::Records {
+            most: LISTED_RECORDS,
+            read: LISTED_RECORDS + 1,
         })
     );
 }

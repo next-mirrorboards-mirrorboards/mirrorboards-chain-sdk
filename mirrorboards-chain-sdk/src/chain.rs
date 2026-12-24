@@ -22,9 +22,9 @@ use crate::proto::cosmos::base::tendermint::v1beta1::{
     SERVICE_ABCI_QUERY_SPEC, ServiceClient as NodeClient,
 };
 use crate::proto::cosmos::tx::v1beta1::{
-    __buffa::view::{BroadcastTxResponseView, SimulateResponseView},
+    __buffa::view::{BroadcastTxResponseView, GetTxResponseView, SimulateResponseView},
     BroadcastMode, BroadcastTxRequest, GetTxRequest, SERVICE_BROADCAST_TX_SPEC,
-    SERVICE_SIMULATE_SPEC, ServiceClient, SimulateRequest,
+    SERVICE_GET_TX_SPEC, SERVICE_SIMULATE_SPEC, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
     Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
@@ -48,7 +48,6 @@ pub struct Chain<T> {
 /// czy transakcja weszła do bloku. Te same usługi `cosmos.auth.v1beta1` i `cosmos.tx.v1beta1`
 /// w węźle Mirrorboards i w węźle aury.
 pub struct Transactions<T> {
-    tx: ServiceClient<T>,
     transport: T,
     config: ClientConfig,
 }
@@ -246,6 +245,194 @@ pub struct BroadcastAnswer;
 impl Bounded for BroadcastAnswer {
     const BOUND: Bound = Bound {
         shape: &BROADCAST_ANSWER,
+        records: LISTED_RECORDS,
+    };
+}
+
+/// Najwięcej podpisów transakcji: domyślny `TxSigLimit` modułu `auth` Cosmos SDK, granica kluczy
+/// podpisujących jednej transakcji, także kluczy w wielopodpisie.
+pub const TX_SIG_LIMIT: usize = 7;
+
+/// Pola z granicą treści transakcji (`TxBody`): wiadomości (`Any`, pole 1), termin (pole 5) raz
+/// i opcje rozszerzeń (`Any`, pola 1023 i 2047).
+const TX_BODY: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 5,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 1023,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2047,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Pola z granicą monet opłaty (`Fee`) i napiwku (`Tip`): monety (pole 1).
+const COINS: Shape = Shape::new(&[Field {
+    number: 1,
+    most: LISTED_RECORDS,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Pola z granicą trybu podpisu w wielopodpisie (`ModeInfo`): pojedynczy (pole 1) raz;
+/// wielopodpis zagnieżdżony (pole 2) nie.
+const LEAF_MODE: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: 0,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Pola z granicą wielopodpisu (`ModeInfo.Multi`): mapa bitów (pole 1) raz i tryby kluczy
+/// (pole 2), najwyżej [`TX_SIG_LIMIT`].
+const MULTI_MODE: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: TX_SIG_LIMIT,
+        kind: Kind::Message(&LEAF_MODE),
+    },
+]);
+
+/// Pola z granicą trybu podpisu (`ModeInfo`): pojedynczy (pole 1) albo wielopodpis jednego
+/// poziomu (pole 2), każde raz.
+const MODE: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&MULTI_MODE),
+    },
+]);
+
+/// Pola z granicą podpisującego (`SignerInfo`): klucz (`Any`, pole 1) i tryb (pole 2), każde
+/// raz.
+const SIGNER: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&MODE),
+    },
+]);
+
+/// Pola z granicą danych podpisu (`AuthInfo`): podpisujący (pole 1), najwyżej [`TX_SIG_LIMIT`],
+/// opłata (pole 2) i napiwek (pole 3), każde raz.
+const AUTH_INFO: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: TX_SIG_LIMIT,
+        kind: Kind::Message(&SIGNER),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&COINS),
+    },
+    Field {
+        number: 3,
+        most: 1,
+        kind: Kind::Message(&COINS),
+    },
+]);
+
+/// Pola z granicą transakcji (`Tx`): treść (pole 1) i dane podpisu (pole 2), każde raz,
+/// i podpisy (pole 3), najwyżej [`TX_SIG_LIMIT`].
+const TX: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&TX_BODY),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&AUTH_INFO),
+    },
+    Field {
+        number: 3,
+        most: TX_SIG_LIMIT,
+        kind: Kind::Bytes,
+    },
+]);
+
+/// Pola z granicą odpowiedzi o transakcję: transakcja (pole 1) i jej wynik (pole 2), każde raz.
+const TX_ANSWER: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&TX),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&TX_RESPONSE),
+    },
+]);
+
+/// Granica odpowiedzi o transakcję ([`Transactions::included`]): [`LISTED_RECORDS`].
+#[derive(Debug)]
+pub struct TxAnswer;
+
+impl Bounded for TxAnswer {
+    const BOUND: Bound = Bound {
+        shape: &TX_ANSWER,
+        records: LISTED_RECORDS,
+    };
+}
+
+/// Pola z granicą danych wiadomości transakcji (`TxMsgData`): dane (pole 1) i odpowiedzi
+/// (`Any`, pole 2).
+const TX_DATA: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Granica danych wiadomości z wyniku transakcji, sprawdzana przed ich dekodowaniem
+/// ([`Transactions::included`]): [`LISTED_RECORDS`].
+#[derive(Debug)]
+pub struct TxData;
+
+impl Bounded for TxData {
+    const BOUND: Bound = Bound {
+        shape: &TX_DATA,
         records: LISTED_RECORDS,
     };
 }
@@ -489,11 +676,7 @@ where
 {
     /// Klient nad transportem `transport` z konfiguracją `config` (adres i protokół).
     pub fn new(transport: T, config: ClientConfig) -> Self {
-        Self {
-            tx: ServiceClient::new(transport.clone(), config.clone()),
-            transport,
-            config,
-        }
+        Self { transport, config }
     }
 
     /// Konto adresu albo `None`, gdy go nie ma.
@@ -610,10 +793,17 @@ where
             hash: hash.to_owned(),
             ..Default::default()
         };
-        let response = match self.tx.get_tx(request).await {
-            Ok(response) => response.into_owned(),
-            Err(error) if error.code == ErrorCode::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let response = match read::<_, _, GetTxResponseView<'static>, TxAnswer>(
+            &self.transport,
+            &self.config,
+            SERVICE_GET_TX_SPEC,
+            request,
+        )
+        .await
+        {
+            Ok(answer) => answer.view.to_owned_message(),
+            Err(Refusal::Call(error)) if error.code == ErrorCode::NotFound => return Ok(None),
+            Err(refusal) => return Err(refusal.into()),
         };
         let result = response
             .tx_response
@@ -627,6 +817,7 @@ where
 
         let data = hex::decode(&result.data)
             .map_err(|_| ChainError::Unreadable("transaction data that is not hex"))?;
+        wire::count(&data, &TxData::BOUND).map_err(ChainError::Bound)?;
         let data = TxMsgData::decode_from_slice(&data)
             .map_err(|_| ChainError::Unreadable("transaction data that does not decode"))?;
 
