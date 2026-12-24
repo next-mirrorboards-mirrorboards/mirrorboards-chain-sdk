@@ -22,7 +22,8 @@ use crate::proto::cosmos::base::tendermint::v1beta1::{
     SERVICE_ABCI_QUERY_SPEC, ServiceClient as NodeClient,
 };
 use crate::proto::cosmos::tx::v1beta1::{
-    BroadcastMode, BroadcastTxRequest, GetTxRequest, ServiceClient, SimulateRequest,
+    __buffa::view::SimulateResponseView, BroadcastMode, BroadcastTxRequest, GetTxRequest,
+    SERVICE_SIMULATE_SPEC, ServiceClient, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
     Identity, QueryClient as IdentityClient, QueryIdentityByNameRequest, QueryIdentityRequest,
@@ -138,6 +139,61 @@ impl Bounded for BaseAccountEntry {
     const BOUND: Bound = Bound {
         shape: &BASE_ACCOUNT,
         records: BASE_ACCOUNT_RECORDS,
+    };
+}
+
+/// Najwięcej rekordów odpowiedzi z listami, których protokół nie ogranicza (zdarzenia i ich
+/// atrybuty, odpowiedzi i wiadomości transakcji, monety, moduły wersji węzła): jeden rekord na
+/// 4 bajty [`MESSAGE_LIMIT`]. Rekord uczciwej odpowiedzi to znacznik, długość i treść, a nazwy,
+/// adresy i kwoty zdarzeń Cosmos SDK mają po kilka do kilkudziesięciu bajtów, więc ma ona średnio
+/// ponad 8 bajtów na rekord (odpowiedź z samych zdarzeń przelewu: 12); granica to dwa razy tyle
+/// rekordów. Tyle wpisów ma też najwyżej każda z tych list.
+pub const LISTED_RECORDS: usize = MESSAGE_LIMIT / 4;
+
+/// Pola z granicą zdarzenia (`tendermint.abci.Event`): atrybuty (pole 2).
+const EVENT: Shape = Shape::new(&[Field {
+    number: 2,
+    most: LISTED_RECORDS,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Pola z granicą wyniku wykonania (`cosmos.base.abci.v1beta1.Result`): zdarzenia (pole 3)
+/// i odpowiedzi wiadomości (`Any`, pole 4).
+const EXECUTION: Shape = Shape::new(&[
+    Field {
+        number: 3,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&EVENT),
+    },
+    Field {
+        number: 4,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&FLAT),
+    },
+]);
+
+/// Pola z granicą odpowiedzi symulacji: gaz (pole 1) i wynik (pole 2), każde raz.
+const SIMULATE_ANSWER: Shape = Shape::new(&[
+    Field {
+        number: 1,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 2,
+        most: 1,
+        kind: Kind::Message(&EXECUTION),
+    },
+]);
+
+/// Granica odpowiedzi symulacji ([`Transactions::simulate`]): [`LISTED_RECORDS`].
+#[derive(Debug)]
+pub struct SimulateAnswer;
+
+impl Bounded for SimulateAnswer {
+    const BOUND: Bound = Bound {
+        shape: &SIMULATE_ANSWER,
+        records: LISTED_RECORDS,
     };
 }
 
@@ -442,7 +498,15 @@ where
             tx_bytes: tx,
             ..Default::default()
         };
-        let response = self.tx.simulate(request).await?.into_owned();
+        let response = read::<_, _, SimulateResponseView<'static>, SimulateAnswer>(
+            &self.transport,
+            &self.config,
+            SERVICE_SIMULATE_SPEC,
+            request,
+        )
+        .await?
+        .view
+        .to_owned_message();
         let gas = response
             .gas_info
             .into_option()

@@ -4,10 +4,15 @@
 use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
-    ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry,
+    ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, LISTED_RECORDS,
+    MESSAGE_LIMIT, SimulateAnswer,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
+use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{GasInfo, Result as Execution};
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::SimulateResponseView;
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::SimulateResponse;
+use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
 
 /// Rekord pola spoza każdego kształtu (pole 1000, varint 0): 3 bajty.
@@ -111,4 +116,70 @@ fn an_account_answer_and_its_account_have_bounds() {
             read: BASE_ACCOUNT_RECORDS + 1,
         })
     );
+}
+
+/// Zdarzenie Cosmos SDK o przelewie: typ i trzy atrybuty z adresami i kwotą, każdy z indeksem.
+fn transfer() -> Event {
+    let attribute = |key: &str, value: &str| EventAttribute {
+        key: key.to_owned(),
+        value: value.to_owned(),
+        index: true,
+        ..Default::default()
+    };
+    Event {
+        r#type: "transfer".to_owned(),
+        attributes: vec![
+            attribute("recipient", &format!("mirrorboards1{}", "q".repeat(38))),
+            attribute("sender", &format!("mirrorboards1{}", "p".repeat(38))),
+            attribute("amount", "1000umb"),
+        ],
+        ..Default::default()
+    }
+}
+
+/// Rekordy zdarzenia [`transfer`]: wpis, typ i po 4 rekordy na atrybut.
+const TRANSFER_RECORDS: usize = 2 + 3 * 4;
+
+/// Wynik wykonania z `events` zdarzeniami [`transfer`] i jedną odpowiedzią wiadomości.
+fn execution(events: usize) -> Execution {
+    Execution {
+        data: vec![1; 8],
+        log: "ok".to_owned(),
+        events: vec![transfer(); events],
+        msg_responses: vec![Any {
+            type_url: "/mirrorboards.identity.v1.MsgCreateIdentityResponse".to_owned(),
+            value: vec![8, 1].into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+/// Rekordy wyniku [`execution`] bez zdarzeń: dane, dziennik i odpowiedź z dwoma polami.
+const EXECUTION_RECORDS: usize = 2 + 3;
+
+#[test]
+fn a_simulation_answer_has_a_bound() {
+    let simulation = |events: usize| {
+        SimulateResponse {
+            gas_info: GasInfo {
+                gas_wanted: u64::MAX,
+                gas_used: u64::MAX,
+                ..Default::default()
+            }
+            .into(),
+            result: execution(events).into(),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    // Największa uczciwa odpowiedź: zdarzenia przelewu do limitu bajtów.
+    let one = simulation(1).len() - simulation(0).len();
+    let events = (MESSAGE_LIMIT - simulation(0).len()) / one;
+    let honest = simulation(events);
+    assert!(honest.len() <= MESSAGE_LIMIT);
+    let records = 3 + 1 + EXECUTION_RECORDS + events * TRANSFER_RECORDS;
+    assert!(honest.len() > records * 8, "{records}");
+    assert!(records <= LISTED_RECORDS / 2, "{records}");
+    holds::<SimulateResponseView<'static>, SimulateAnswer>(&honest, records);
 }
