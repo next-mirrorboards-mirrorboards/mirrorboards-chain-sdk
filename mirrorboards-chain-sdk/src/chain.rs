@@ -254,7 +254,8 @@ impl Bounded for BroadcastAnswer {
 }
 
 /// Najwięcej podpisów transakcji: domyślny `TxSigLimit` modułu `auth` Cosmos SDK, granica kluczy
-/// podpisujących jednej transakcji, także kluczy w wielopodpisie.
+/// podpisujących jednej transakcji, także kluczy w wielopodpisie. To parametr łańcucha, więc po jego
+/// podniesieniu trzeba podnieść i tę stałą. Wielopodpis w wielopodpisie klient odrzuca.
 pub const TX_SIG_LIMIT: usize = 7;
 
 /// Pola z granicą treści transakcji (`TxBody`): wiadomości (`Any`, pole 1), termin (pole 5) raz
