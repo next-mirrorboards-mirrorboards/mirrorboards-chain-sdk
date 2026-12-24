@@ -4,14 +4,18 @@
 use buffa::Message as _;
 use buffa_types::google::protobuf::Any;
 use mirrorboards_chain_sdk::chain::{
-    ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, LISTED_RECORDS,
-    MESSAGE_LIMIT, SimulateAnswer,
+    ACCOUNT_ANSWER_RECORDS, AccountAnswer, BASE_ACCOUNT_RECORDS, BaseAccountEntry, BroadcastAnswer,
+    LISTED_RECORDS, MESSAGE_LIMIT, SimulateAnswer,
 };
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::__buffa::view::QueryAccountResponseView;
 use mirrorboards_chain_sdk::proto::cosmos::auth::v1beta1::{BaseAccount, QueryAccountResponse};
-use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{GasInfo, Result as Execution};
-use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::SimulateResponseView;
-use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::SimulateResponse;
+use mirrorboards_chain_sdk::proto::cosmos::base::abci::v1beta1::{
+    ABCIMessageLog, Attribute, GasInfo, Result as Execution, StringEvent, TxResponse,
+};
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::__buffa::view::{
+    BroadcastTxResponseView, SimulateResponseView,
+};
+use mirrorboards_chain_sdk::proto::cosmos::tx::v1beta1::{BroadcastTxResponse, SimulateResponse};
 use mirrorboards_chain_sdk::proto::tendermint::abci::{Event, EventAttribute};
 use mirrorboards_chain_sdk::wire::{self, Bounded, Exceeded, Refusal};
 
@@ -182,4 +186,78 @@ fn a_simulation_answer_has_a_bound() {
     assert!(honest.len() > records * 8, "{records}");
     assert!(records <= LISTED_RECORDS / 2, "{records}");
     holds::<SimulateResponseView<'static>, SimulateAnswer>(&honest, records);
+}
+
+/// Wynik transakcji z `events` zdarzeniami [`transfer`], tyloma samymi zdarzeniami w dzienniku
+/// jednej wiadomości i transakcją `tx`.
+fn tx_response(events: usize, tx: Option<Any>) -> TxResponse {
+    let logged = StringEvent {
+        r#type: "transfer".to_owned(),
+        attributes: vec![
+            Attribute {
+                key: "amount".to_owned(),
+                value: "1000umb".to_owned(),
+                ..Default::default()
+            };
+            3
+        ],
+        ..Default::default()
+    };
+    TxResponse {
+        height: i64::MAX,
+        txhash: "A".repeat(64),
+        codespace: "identity".to_owned(),
+        code: u32::MAX,
+        data: "0A".repeat(16),
+        raw_log: "ok".to_owned(),
+        logs: vec![ABCIMessageLog {
+            msg_index: 1,
+            log: "ok".to_owned(),
+            events: vec![logged; events],
+            ..Default::default()
+        }],
+        info: "ok".to_owned(),
+        gas_wanted: i64::MAX,
+        gas_used: i64::MAX,
+        tx: tx.into(),
+        timestamp: "2026-12-24T12:00:00Z".to_owned(),
+        events: vec![transfer(); events],
+        ..Default::default()
+    }
+}
+
+/// Rekordy wyniku [`tx_response`] bez zdarzeń i bez transakcji: 10 pól, dziennik i jego 2 pola.
+const TX_RESPONSE_RECORDS: usize = 10 + 1 + 2;
+
+/// Rekordy zdarzenia w dzienniku z [`tx_response`]: wpis, typ i po 3 rekordy na atrybut.
+const LOGGED_RECORDS: usize = 2 + 3 * 3;
+
+#[test]
+fn a_broadcast_answer_has_a_bound() {
+    let broadcast = |events: usize| {
+        BroadcastTxResponse {
+            tx_response: tx_response(events, None).into(),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    let one = broadcast(1).len() - broadcast(0).len();
+    let events = (MESSAGE_LIMIT - broadcast(0).len()) / one;
+    let honest = broadcast(events);
+    assert!(honest.len() <= MESSAGE_LIMIT);
+    let records = 1 + TX_RESPONSE_RECORDS + events * (TRANSFER_RECORDS + LOGGED_RECORDS);
+    assert!(honest.len() > records * 8, "{records}");
+    assert!(records <= LISTED_RECORDS / 2, "{records}");
+    holds::<BroadcastTxResponseView<'static>, BroadcastAnswer>(&honest, records);
+
+    // Transakcja jest w wyniku raz.
+    let twice = field(1, &[field(11, &[]), field(11, &[])].concat());
+    assert_eq!(
+        wire::count(&twice, &BroadcastAnswer::BOUND),
+        Err(Exceeded::Entries {
+            number: 11,
+            most: 1,
+            read: 3,
+        })
+    );
 }

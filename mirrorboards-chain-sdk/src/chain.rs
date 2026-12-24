@@ -22,7 +22,8 @@ use crate::proto::cosmos::base::tendermint::v1beta1::{
     SERVICE_ABCI_QUERY_SPEC, ServiceClient as NodeClient,
 };
 use crate::proto::cosmos::tx::v1beta1::{
-    __buffa::view::SimulateResponseView, BroadcastMode, BroadcastTxRequest, GetTxRequest,
+    __buffa::view::{BroadcastTxResponseView, SimulateResponseView},
+    BroadcastMode, BroadcastTxRequest, GetTxRequest, SERVICE_BROADCAST_TX_SPEC,
     SERVICE_SIMULATE_SPEC, ServiceClient, SimulateRequest,
 };
 use crate::proto::mirrorboards::identity::v1::{
@@ -193,6 +194,58 @@ pub struct SimulateAnswer;
 impl Bounded for SimulateAnswer {
     const BOUND: Bound = Bound {
         shape: &SIMULATE_ANSWER,
+        records: LISTED_RECORDS,
+    };
+}
+
+/// Pola z granicą zdarzenia w dzienniku wiadomości (`StringEvent`): atrybuty (pole 2).
+const STRING_EVENT: Shape = Shape::new(&[Field {
+    number: 2,
+    most: LISTED_RECORDS,
+    kind: Kind::Message(&FLAT),
+}]);
+
+/// Pola z granicą dziennika wiadomości (`ABCIMessageLog`): zdarzenia (pole 3).
+const MESSAGE_LOG: Shape = Shape::new(&[Field {
+    number: 3,
+    most: LISTED_RECORDS,
+    kind: Kind::Message(&STRING_EVENT),
+}]);
+
+/// Pola z granicą wyniku transakcji (`TxResponse`): dzienniki wiadomości (pole 7), transakcja
+/// (`Any`, pole 11) raz i zdarzenia (pole 13).
+const TX_RESPONSE: Shape = Shape::new(&[
+    Field {
+        number: 7,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&MESSAGE_LOG),
+    },
+    Field {
+        number: 11,
+        most: 1,
+        kind: Kind::Message(&FLAT),
+    },
+    Field {
+        number: 13,
+        most: LISTED_RECORDS,
+        kind: Kind::Message(&EVENT),
+    },
+]);
+
+/// Pola z granicą odpowiedzi na wysłanie transakcji: wynik (pole 1) raz.
+const BROADCAST_ANSWER: Shape = Shape::new(&[Field {
+    number: 1,
+    most: 1,
+    kind: Kind::Message(&TX_RESPONSE),
+}]);
+
+/// Granica odpowiedzi na wysłanie transakcji ([`Transactions::broadcast`]): [`LISTED_RECORDS`].
+#[derive(Debug)]
+pub struct BroadcastAnswer;
+
+impl Bounded for BroadcastAnswer {
+    const BOUND: Bound = Bound {
+        shape: &BROADCAST_ANSWER,
         records: LISTED_RECORDS,
     };
 }
@@ -523,7 +576,15 @@ where
             mode: BroadcastMode::BROADCAST_MODE_SYNC.into(),
             ..Default::default()
         };
-        let response = self.tx.broadcast_tx(request).await?.into_owned();
+        let response = read::<_, _, BroadcastTxResponseView<'static>, BroadcastAnswer>(
+            &self.transport,
+            &self.config,
+            SERVICE_BROADCAST_TX_SPEC,
+            request,
+        )
+        .await?
+        .view
+        .to_owned_message();
         let result = response
             .tx_response
             .into_option()
