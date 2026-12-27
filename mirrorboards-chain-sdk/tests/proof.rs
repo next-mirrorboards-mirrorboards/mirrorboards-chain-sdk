@@ -2,7 +2,10 @@
 //! dowody magazynu Cosmos SDK, zapisane przez `go test -run TestProofVectors -update` w `proof`).
 
 use ics23::commitment_proof::Proof;
-use ics23::{CommitmentProof, ExistenceProof, HostFunctionsManager, NonExistenceProof};
+use ics23::{
+    BatchEntry, BatchProof, CommitmentProof, ExistenceProof, HostFunctionsManager,
+    NonExistenceProof,
+};
 use mirrorboards_chain_sdk::identity;
 use mirrorboards_chain_sdk::proof::{self, Op};
 use prost::Message as _;
@@ -260,6 +263,42 @@ fn only_a_missing_key_between_its_neighbours_is_proven_absent() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// Zbiór 531 dowodów ma razem ze swoim polem 532 rekordy: czyta się i odpada, bo nie jest tą postacią.
+/// Większy odpada na liczbie rekordów, w dowodzie klucza i w dowodzie magazynu.
+#[test]
+fn an_operation_of_more_than_532_records_is_refused_for_their_number() {
+    let tree = &trees()[0];
+    let entry = tree
+        .entries
+        .iter()
+        .find(|entry| !entry.value.is_empty())
+        .unwrap();
+    let (root, key, value) = (unhex(&tree.root), unhex(&entry.key), unhex(&entry.value));
+    let (proof, store_op) = (unhex(&entry.proof), unhex(&tree.store_op));
+    let batch = |entries: usize| {
+        CommitmentProof {
+            proof: Some(Proof::Batch(BatchProof {
+                entries: vec![BatchEntry { proof: None }; entries],
+            })),
+        }
+        .encode_to_vec()
+    };
+    for (entries, of_the_key, of_the_store) in [
+        (531, "not_existence", "store_not_existence"),
+        (532, "too_deep", "too_deep"),
+        (32_768, "too_deep", "too_deep"),
+    ] {
+        for (data, store_op, reason) in [
+            (batch(entries), store_op.clone(), of_the_key),
+            (proof.clone(), batch(entries), of_the_store),
+        ] {
+            let ops = tree_ops(&key, data, store_op);
+            let refused = proof::verify_membership(&root, TREE, &ops, &key, &value).unwrap_err();
+            assert_eq!(refused.reason.as_str(), reason, "{entries} entries");
         }
     }
 }

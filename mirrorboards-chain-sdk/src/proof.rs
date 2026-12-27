@@ -17,6 +17,8 @@ use ics23::{
 use prost::Message;
 use sha2::{Digest as _, Sha256};
 
+use crate::wire::{self, Bound, Exceeded, FLAT, Field, Kind, Shape, Width};
+
 /// Dowód klucza w drzewie IAVL magazynu.
 pub const OP_IAVL: &str = "ics23:iavl";
 /// Dowód korzenia magazynu w drzewie magazynów łańcucha.
@@ -51,6 +53,12 @@ pub const EMPTY_STORE_ROOT: [u8; 32] = [
 /// Drzewo AVL o 2^40 wpisach ma ścieżki najwyżej około 58; dłuższą ścieżkę odrzuca się przed
 /// liczeniem skrótów, więc węzeł, który kłamie, nie każe weryfikatorowi liczyć bez końca.
 pub const MAX_DEPTH: usize = 64;
+
+/// Najwięcej rekordów jednej operacji dowodu (`wire`). Tyle ma dowód braku z kluczem i dwoma
+/// sąsiadami, w którym każde pole jest zapisane: sąsiad to klucz, wartość, liść z pięcioma polami
+/// i [`MAX_DEPTH`] kroków po trzy pola. Dowód istnienia ma ich mniej, więc kanoniczny dowód istnienia
+/// albo braku ponad tę granicę ma zawsze za długą ścieżkę.
+pub const MOST_RECORDS: usize = 1 + 3 + 2 * (3 + 5 + MAX_DEPTH * (1 + 3));
 
 /// Dowód nie dowodzi tego, o co pytano: powód i opis.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -88,7 +96,8 @@ pub enum Reason {
     ValueNotProven,
     /// Dowód nie dowodzi nieobecności klucza.
     AbsenceNotProven,
-    /// Ścieżka dowodu ma więcej operacji niż [`MAX_DEPTH`].
+    /// Ścieżka dowodu ma więcej operacji niż [`MAX_DEPTH`] albo cały dowód więcej rekordów niż
+    /// [`MOST_RECORDS`].
     TooDeep,
 }
 
@@ -425,11 +434,78 @@ fn depth(proof: &CommitmentProof) -> usize {
     }
 }
 
-/// Czyta dowód operacji i przyjmuje tylko jego kanoniczne bajty: te, które daje ponowne zakodowanie.
+/// Pole-wiadomość dowodu. Wpisów nie ogranicza osobno: starcza liczba rekordów całego dowodu.
+const fn message(number: u32, shape: &'static Shape) -> Field {
+    Field {
+        number,
+        most: MOST_RECORDS,
+        kind: Kind::Message(shape),
+    }
+}
+
+/// `ExistenceProof`: liść i kroki ścieżki.
+const EXISTENCE: Shape = Shape::new(&[message(3, &FLAT), message(4, &FLAT)]);
+
+/// `NonExistenceProof`: sąsiedzi.
+const NON_EXISTENCE: Shape = Shape::new(&[message(2, &EXISTENCE), message(3, &EXISTENCE)]);
+
+/// `BatchEntry`: jeden z dowodów zbioru.
+const BATCH_ENTRY: Shape = Shape::new(&[message(1, &EXISTENCE), message(2, &NON_EXISTENCE)]);
+
+/// `BatchProof`: zbiór dowodów.
+const BATCH: Shape = Shape::new(&[message(1, &BATCH_ENTRY)]);
+
+/// `CompressedExistenceProof`: liść i numery kroków ze wspólnego spisu.
+const COMPRESSED_EXISTENCE: Shape = Shape::new(&[
+    message(3, &FLAT),
+    Field {
+        number: 4,
+        most: MOST_RECORDS,
+        kind: Kind::Numbers(Width::Varint),
+    },
+]);
+
+/// `CompressedNonExistenceProof`: sąsiedzi.
+const COMPRESSED_NON_EXISTENCE: Shape = Shape::new(&[
+    message(2, &COMPRESSED_EXISTENCE),
+    message(3, &COMPRESSED_EXISTENCE),
+]);
+
+/// `CompressedBatchEntry`: jeden z dowodów zbioru ze spisem.
+const COMPRESSED_BATCH_ENTRY: Shape = Shape::new(&[
+    message(1, &COMPRESSED_EXISTENCE),
+    message(2, &COMPRESSED_NON_EXISTENCE),
+]);
+
+/// `CompressedBatchProof`: zbiór dowodów i spis kroków.
+const COMPRESSED_BATCH: Shape =
+    Shape::new(&[message(1, &COMPRESSED_BATCH_ENTRY), message(2, &FLAT)]);
+
+/// Granica jednej operacji dowodu. Kształt ma wszystkie postaci `CommitmentProof`, bo postać, której
+/// weryfikator nie przyjmuje, też się najpierw dekoduje, a jej powód odmowy zostaje.
+const PROOF: Bound = Bound {
+    shape: &Shape::new(&[
+        message(1, &EXISTENCE),
+        message(2, &NON_EXISTENCE),
+        message(3, &BATCH),
+        message(4, &COMPRESSED_BATCH),
+    ]),
+    records: MOST_RECORDS,
+};
+
+/// Liczy rekordy dowodu operacji ([`MOST_RECORDS`]), a potem go czyta i przyjmuje tylko jego
+/// kanoniczne bajty: te, które daje ponowne zakodowanie.
 /// Dekodery Go i Rust różnie traktują nieznane pola, więc bez tego ten sam dowód mógłby przejść
 /// w jednym języku, a w drugim nie. Węzeł oddaje kanoniczne bajty. Powód odmowy jest jeden, bo od
 /// dekodera zależy, czy obcy zapis w ogóle się odczyta.
 fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
+    wire::count(data, &PROOF).map_err(|exceeded| {
+        let reason = match exceeded {
+            Exceeded::Records { .. } => Reason::TooDeep,
+            _ => Reason::Undecodable,
+        };
+        invalid(reason, format!("a proof operation has {exceeded}"))
+    })?;
     let proof = CommitmentProof::decode(data)
         .map_err(|error| invalid(Reason::Undecodable, error.to_string()))?;
     if proof.encode_to_vec() != data {
@@ -443,7 +519,17 @@ fn decode(data: &[u8]) -> Result<CommitmentProof, InvalidProof> {
 
 #[cfg(test)]
 mod tests {
+    use ics23::commitment_proof::Proof;
+    use ics23::{
+        BatchEntry, BatchProof, CommitmentProof, CompressedBatchEntry, CompressedBatchProof,
+        CompressedExistenceProof, CompressedNonExistenceProof, ExistenceProof, InnerOp, LeafOp,
+        NonExistenceProof, batch_entry, compressed_batch_entry,
+    };
+    use prost::Message as _;
     use sha2::{Digest, Sha256};
+
+    use super::{PROOF, Reason, decode};
+    use crate::wire;
 
     #[test]
     fn the_empty_store_root_is_the_hash_of_nothing() {
@@ -451,5 +537,122 @@ mod tests {
             <[u8; 32]>::from(Sha256::digest(b"")),
             super::EMPTY_STORE_ROOT
         );
+    }
+
+    /// Liść z każdym polem.
+    fn leaf() -> Option<LeafOp> {
+        Some(LeafOp {
+            hash: 1,
+            prehash_key: 1,
+            prehash_value: 1,
+            length: 1,
+            prefix: vec![1],
+        })
+    }
+
+    /// Krok ścieżki z każdym polem.
+    fn step() -> InnerOp {
+        InnerOp {
+            hash: 1,
+            prefix: vec![1],
+            suffix: vec![1],
+        }
+    }
+
+    /// Dowód istnienia z każdym polem i `steps` krokami.
+    fn existence(steps: usize) -> ExistenceProof {
+        ExistenceProof {
+            key: vec![1],
+            value: vec![1],
+            leaf: leaf(),
+            path: vec![step(); steps],
+        }
+    }
+
+    /// Dowód braku z każdym polem i sąsiadami `left` i `right`.
+    fn between(left: ExistenceProof, right: ExistenceProof) -> NonExistenceProof {
+        NonExistenceProof {
+            key: vec![1],
+            left: Some(left),
+            right: Some(right),
+        }
+    }
+
+    fn encoded(proof: Proof) -> Vec<u8> {
+        CommitmentProof { proof: Some(proof) }.encode_to_vec()
+    }
+
+    /// Najdłuższy dowód, jaki przyjmuje weryfikator, ma 532 rekordy i się czyta, a kanoniczny dowód
+    /// z jednym więcej już nie. Liczby są tu wpisane osobno, nie wzięte z kodu.
+    #[test]
+    fn a_proof_of_532_records_is_read_and_one_of_533_is_not() {
+        let longest = encoded(Proof::Nonexist(between(existence(64), existence(64))));
+        assert_eq!(wire::count(&longest, &PROOF), Ok(532));
+        decode(&longest).unwrap();
+
+        // Jeden krok więcej to cztery rekordy, a trzy puste pola się nie zapisują.
+        let mut left = existence(65);
+        left.key.clear();
+        left.value.clear();
+        left.path[0].suffix.clear();
+        let over = encoded(Proof::Nonexist(between(left, existence(64))));
+        assert_eq!(
+            CommitmentProof::decode(&*over).unwrap().encode_to_vec(),
+            over,
+            "the longer proof is canonical"
+        );
+        let refused = decode(&over).unwrap_err();
+        assert_eq!(refused.reason, Reason::TooDeep);
+        assert_eq!(
+            refused.detail,
+            "a proof operation has more than 532 records (read 533)"
+        );
+    }
+
+    /// Rekordy liczą się na każdym poziomie każdej postaci dowodu, także tej, której weryfikator nie
+    /// przyjmuje.
+    #[test]
+    fn every_record_of_every_form_of_a_proof_counts() {
+        let compressed = || CompressedExistenceProof {
+            key: vec![1],
+            value: vec![1],
+            leaf: leaf(),
+            path: vec![1, 2, 3],
+        };
+        let forms = [
+            (Proof::Exist(existence(1)), 13),
+            (Proof::Nonexist(between(existence(1), existence(1))), 28),
+            (
+                Proof::Batch(BatchProof {
+                    entries: [
+                        batch_entry::Proof::Exist(existence(1)),
+                        batch_entry::Proof::Nonexist(between(existence(1), existence(1))),
+                    ]
+                    .map(|proof| BatchEntry { proof: Some(proof) })
+                    .to_vec(),
+                }),
+                44,
+            ),
+            (
+                Proof::Compressed(CompressedBatchProof {
+                    entries: [
+                        compressed_batch_entry::Proof::Exist(compressed()),
+                        compressed_batch_entry::Proof::Nonexist(CompressedNonExistenceProof {
+                            key: vec![1],
+                            left: Some(compressed()),
+                            right: Some(compressed()),
+                        }),
+                    ]
+                    .map(|proof| CompressedBatchEntry { proof: Some(proof) })
+                    .to_vec(),
+                    lookup_inners: vec![step(); 2],
+                }),
+                49,
+            ),
+        ];
+        for (form, records) in forms {
+            let shown = format!("{form:?}");
+            assert_eq!(wire::count(&encoded(form), &PROOF), Ok(records), "{shown}");
+        }
     }
 }
